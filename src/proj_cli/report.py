@@ -74,7 +74,7 @@ def _build_doc_title_maps(conn: sqlite3.Connection) -> Tuple[Dict[str, str], Dic
             if len(parts) < 2:
                 continue
             raw_code = parts[0]
-            if not re.search(r"&CR-", raw_code, re.IGNORECASE):
+            if not re.search(r"&[A-Z]{2,4}-", raw_code, re.IGNORECASE):
                 continue
             desc = re.sub(r"\s+", " ", parts[1]).strip()
             if len(desc) < 5 or desc.upper() in ld_status_skip or re.match(r"^\d+(?:[.,/\-]\d+)*$", desc):
@@ -1512,7 +1512,7 @@ def _render_evidence_crops(
                     _keyplan_map: Dict[Tuple[str, str], Tuple[str, str, str]] = {}
                     for _ar in model.get("areasSummary", []):
                         _dc = (_ar.get("doc_code") or "").upper()
-                        _m_kp = re.search(r"&CR-([EJ])-ZC\s*[78]00([1-8])\b", _dc)
+                        _m_kp = re.search(r"&[A-Z]{2,4}-([EJ])-ZC\s*[78]00([1-8])\b", _dc)
                         if _m_kp:
                             _disc, _dig = _m_kp.group(1), _m_kp.group(2)
                             _anum = _kp_suffix_to_num.get(_dig, "")
@@ -1523,7 +1523,7 @@ def _render_evidence_crops(
                                     _ar.get("doc_title", ""),
                                 )
                 _cur_dc = (area.get("doc_code") or "").upper()
-                _m_cur_d = re.search(r"&CR-([EJ])-", _cur_dc)
+                _m_cur_d = re.search(r"&[A-Z]{2,4}-([EJ])-", _cur_dc)
                 _cur_disc = _m_cur_d.group(1) if _m_cur_d else "J"
                 _pg_kp = doc[pno - 1]
                 _kp_pw, _kp_ph = (_pg_kp.rect.width or 1.0), (_pg_kp.rect.height or 1.0)
@@ -1830,7 +1830,7 @@ def render_markdown(model: Dict[str, Any], out_dir: str) -> str:
             cited = ", ".join(f"`{p}`" for p in ref["citedIn"][:4])
             lines.append(f"| `{ref['docRef']}` | {ref['citationCount']} | {cited} |")
     else:
-        lines.append("All referenced `&CR-...` documents exist in the indexed project.")
+        lines.append("All referenced document codes exist in the indexed project.")
 
     lines.extend(["", "## BOM / Catalog Audit & Scope Breakdown", ""])
     if audit:
@@ -2667,7 +2667,7 @@ const DISC_LABELS = {{
   A: "A · Geral / Administrativo",
 }};
 function docDisciplineLabel(code) {{
-  const m = String(code || "").match(/&CR-([A-Z])-/i);
+  const m = String(code || "").match(/&[A-Z]{2,4}-([A-Z])-/i);
   if (m) {{
     const k = m[1].toUpperCase();
     return DISC_LABELS[k] || `${{k}} · Outros`;

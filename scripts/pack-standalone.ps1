@@ -1,10 +1,14 @@
 param(
     [string]$OutDir = '',
     [string]$Version = '0.1.0',
-    [string]$EmbeddedPythonDir = ''
+    [string]$EmbeddedPythonDir = '',
+    [switch]$DownloadEmbeddedPython,
+    [string]$PythonVersion = '3.12.10'
 )
 
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
     $OutDir = Join-Path $repoRoot 'dist'
@@ -20,8 +24,42 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'src') -Destination (Join-Path $stag
 
 Get-ChildItem -Path (Join-Path $stageDir 'src') -Directory -Recurse -Filter '__pycache__' | Remove-Item -Recurse -Force
 
-if (-not [string]::IsNullOrWhiteSpace($EmbeddedPythonDir) -and (Test-Path -LiteralPath $EmbeddedPythonDir)) {
-    Copy-Item -LiteralPath $EmbeddedPythonDir -Destination (Join-Path $stageDir 'python') -Recurse -Force
+$pyDest = Join-Path $stageDir 'python'
+if ($DownloadEmbeddedPython) {
+    $cacheDir = Join-Path $env:TEMP 'proj-cli-embed-cache'
+    New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+    $embedZip = Join-Path $cacheDir "python-$PythonVersion-embed-amd64.zip"
+    if (-not (Test-Path -LiteralPath $embedZip)) {
+        $url = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip"
+        Write-Host "[Proj] Downloading $url..."
+        Invoke-WebRequest -Uri $url -OutFile $embedZip -UseBasicParsing
+    }
+    New-Item -ItemType Directory -Path $pyDest -Force | Out-Null
+    Expand-Archive -Path $embedZip -DestinationPath $pyDest -Force
+
+    $sitePkg = Join-Path $pyDest 'Lib\site-packages'
+    New-Item -ItemType Directory -Path $sitePkg -Force | Out-Null
+
+    $pyMajMin = ($PythonVersion -split '\.')[0..1] -join '.'
+    Write-Host "[Proj] Installing pymupdf wheel into embedded Python ($pyMajMin win_amd64)..."
+    & python -m pip install --no-deps --only-binary=:all: --python-version $pyMajMin --platform win_amd64 --target $sitePkg 'pymupdf>=1.24.0'
+    if ($LASTEXITCODE -ne 0) { throw "pip install pymupdf failed with exit $LASTEXITCODE" }
+
+    # Configure ._pth so embedded python finds stdlib zip, Lib\site-packages, and ..\src
+    $pthFiles = Get-ChildItem -Path $pyDest -Filter 'python*._pth'
+    foreach ($pf in $pthFiles) {
+        $lines = Get-Content -LiteralPath $pf.FullName
+        $outLines = @()
+        foreach ($l in $lines) {
+            if ($l -match '^\s*#\s*import site') { $outLines += 'import site' }
+            else { $outLines += $l }
+        }
+        if ($outLines -notcontains 'Lib\site-packages') { $outLines += 'Lib\site-packages' }
+        if ($outLines -notcontains '..\src') { $outLines += '..\src' }
+        Set-Content -Path $pf.FullName -Value ($outLines -join "`r`n") -Encoding Ascii
+    }
+} elseif (-not [string]::IsNullOrWhiteSpace($EmbeddedPythonDir) -and (Test-Path -LiteralPath $EmbeddedPythonDir)) {
+    Copy-Item -LiteralPath $EmbeddedPythonDir -Destination $pyDest -Recurse -Force
 }
 
 $shim = @'
@@ -29,7 +67,7 @@ $shim = @'
 setlocal
 set "HERE=%~dp0"
 if exist "%HERE%python\python.exe" (
-  "%HERE%python\python.exe" "%HERE%proj.py" %*
+  "%HERE%python\python.exe" -I "%HERE%proj.py" %*
   exit /b %ERRORLEVEL%
 )
 python "%HERE%proj.py" %*

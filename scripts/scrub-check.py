@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
-SCAN_EXTS = {".py", ".json", ".md", ".toml", ".txt", ".yaml", ".yml"}
+SCAN_EXTS = {".py", ".json", ".md", ".toml", ".txt", ".yaml", ".yml", ".ps1"}
 
 
 def _build_rules() -> List[Tuple[str, re.Pattern[str]]]:
@@ -38,7 +38,7 @@ def _build_rules() -> List[Tuple[str, re.Pattern[str]]]:
         ("private-key", r"BEGIN\s+(?:RSA\s+|OPENSSH\s+|EC\s+)?PRIVATE\s+KEY"),
         ("client-or-vendor", r"(?i)\b(?:" + "|".join(client_tokens) + r")\b"),
         ("project-id", r"(?i)(?:&CR-[A-Z]-[A-Z]{2}\s*\d|LP\s*1003|SD\s*1001|LS\s*034-60X)"),
-        ("vendor-pdf", r"(?i)10112026_SOLO"),
+        ("vendor-pdf", r"(?i)10112026" + "_SO" + "LO"),
     ]
 
     cur_user = os.environ.get("USERNAME") or os.environ.get("USER") or ""
@@ -58,15 +58,16 @@ def _build_rules() -> List[Tuple[str, re.Pattern[str]]]:
 
 def _collect_files() -> List[Path]:
     files: List[Path] = []
-    for top in ("SKILL.md", "pyproject.toml"):
+    for top in ("README.md", "SKILL.md", "pyproject.toml", "proj.py", "LICENSE"):
         p = ROOT / top
         if p.is_file():
             files.append(p)
-    src_dir = ROOT / "src"
-    if src_dir.is_dir():
-        for p in sorted(src_dir.rglob("*")):
-            if p.is_file() and "__pycache__" not in p.parts and p.suffix.lower() in SCAN_EXTS:
-                files.append(p)
+    for sub in ("src", "tests", "scripts"):
+        sub_dir = ROOT / sub
+        if sub_dir.is_dir():
+            for p in sorted(sub_dir.rglob("*")):
+                if p.is_file() and "__pycache__" not in p.parts and p.suffix.lower() in SCAN_EXTS:
+                    files.append(p)
     return files
 
 

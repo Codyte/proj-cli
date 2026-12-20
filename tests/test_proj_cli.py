@@ -166,11 +166,11 @@ def _run_cli(argv: List[str]) -> tuple[int, Dict]:
 
 class TestPaths(unittest.TestCase):
     def test_parse_doc_metadata_revisions_and_old(self) -> None:
-        m_a = parse_doc_metadata(r"01 - Docs\EMISSAO-A\&CR-J-ZC 8003_Rev.0.pdf")
-        m_b = parse_doc_metadata(r"01 - Docs\EMISSAO-B\Recebidos_OneDrive\&CR-J-ZC 8003_Rev.1.pdf")
-        m_old = parse_doc_metadata(r"01 - Docs\_old\&CR-J-ZC 8003_Rev.2.pdf")
+        m_a = parse_doc_metadata(r"01 - Docs\EMISSAO-A\&PR-J-ZC 8003_Rev.0.pdf")
+        m_b = parse_doc_metadata(r"01 - Docs\EMISSAO-B\Recebidos_OneDrive\&PR-J-ZC 8003_Rev.1.pdf")
+        m_old = parse_doc_metadata(r"01 - Docs\_old\&PR-J-ZC 8003_Rev.2.pdf")
 
-        self.assertEqual(m_a["doc_code"], "&CR-J-ZC 8003")
+        self.assertEqual(m_a["doc_code"], "&PR-J-ZC 8003")
         self.assertEqual(m_a["emissao"], "EMISSAO-A")
         self.assertEqual(m_a["emissao_rank"], 10)
         self.assertEqual(m_a["rev_num"], 0.0)
@@ -198,7 +198,7 @@ class TestBomAndDittoScopeFiltering(unittest.TestCase):
     def test_ditto_scope_and_boilerplate_filtering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            memorial = root / "&CR-E-LB 7002_Rev.0.xlsx"
+            memorial = root / "&PR-E-LB 7002_Rev.0.xlsx"
             _make_xlsx(
                 memorial,
                 {
@@ -211,7 +211,7 @@ class TestBomAndDittoScopeFiltering(unittest.TestCase):
                 },
             )
 
-            lc = root / "INSTRUMENTACAO" / "&CR-J-LC 8001_Rev.0.xlsx"
+            lc = root / "INSTRUMENTACAO" / "&PR-J-LC 8001_Rev.0.xlsx"
             _make_xlsx(
                 lc,
                 {
@@ -304,27 +304,27 @@ class TestIndexSearchTagAndArea(unittest.TestCase):
             root = Path(tmp)
 
             # Revision A (older) and _old (highest rev number, but ignored as obsolete)
-            zc_a = root / "EMISSAO-A" / "&CR-J-ZC 8003_Rev.0.pdf"
+            zc_a = root / "EMISSAO-A" / "&PR-J-ZC 8003_Rev.0.pdf"
             _make_pdf(zc_a, ["Old layout PIT-101"])
 
-            zc_old = root / "_old" / "&CR-J-ZC 8003_Rev.9.pdf"
+            zc_old = root / "_old" / "&PR-J-ZC 8003_Rev.9.pdf"
             _make_pdf(zc_old, ["Obsolete layout PIT-101"])
 
-            # Latest revision B (with SHX-like annotation + missing doc ref &CR-J-LB 8001 + existing &CR-J-LC 8001)
-            zc_b = root / "EMISSAO-B" / "Recebidos_OneDrive" / "&CR-J-ZC 8003_Rev.1.pdf"
+            # Latest revision B (with SHX-like annotation + missing doc ref &PR-J-LB 8001 + existing &PR-J-LC 8001)
+            zc_b = root / "EMISSAO-B" / "Recebidos_OneDrive" / "&PR-J-ZC 8003_Rev.1.pdf"
             _make_pdf(
                 zc_b,
-                ["Area 8003 Layout See &CR-J-LC 8001 and &CR-J-LB 8001"],
+                ["Area 8003 Layout See &PR-J-LC 8001 and &PR-J-LB 8001"],
                 annots_page1=["PIT-101", "CSUV101A", "JB-6550"],
             )
 
             # Exact byte-for-byte duplicate mirror of zc_b under a different path (tests sha256 dedup)
-            zc_dup = root / "Mirror" / "&CR-J-ZC 8003_Rev.1.pdf"
+            zc_dup = root / "Mirror" / "&PR-J-ZC 8003_Rev.1.pdf"
             zc_dup.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(zc_b, zc_dup)
 
             # Cable list LC 8001 referencing PIT-101 and CSUV101A
-            lc_8001 = root / "EMISSAO-B" / "&CR-J-LC 8001_Rev.0.xlsx"
+            lc_8001 = root / "EMISSAO-B" / "&PR-J-LC 8001_Rev.0.xlsx"
             _make_xlsx(
                 lc_8001,
                 {
@@ -369,21 +369,21 @@ class TestIndexSearchTagAndArea(unittest.TestCase):
 
             self.assertEqual(res["matchedBy"], "path_or_doc_code")
             self.assertEqual(res["summary"]["matchedFilesCount"], 1)
-            self.assertEqual(res["matchedFiles"][0]["doc_code"], "&CR-J-ZC 8003")
+            self.assertEqual(res["matchedFiles"][0]["doc_code"], "&PR-J-ZC 8003")
 
             tags_by_name = {t["tag"]: t for t in res["tags"]}
             self.assertIn("PIT-101", tags_by_name)
             self.assertIn("CSUV101A", tags_by_name)
             self.assertIn("JB-6550", tags_by_name)
             self.assertEqual(tags_by_name["PIT-101"]["otherDocCount"], 1)
-            self.assertEqual(tags_by_name["PIT-101"]["otherDocs"][0]["doc_code"], "&CR-J-LC 8001")
+            self.assertEqual(tags_by_name["PIT-101"]["otherDocs"][0]["doc_code"], "&PR-J-LC 8001")
 
-            self.assertIn("&CR-J-LB 8001", res["missingDocRefs"])
+            self.assertIn("&PR-J-LB 8001", res["missingDocRefs"])
             refs_by_code = {d["docRef"]: d for d in res["docRefs"]}
-            self.assertTrue(refs_by_code["&CR-J-LC 8001"]["present"])
-            self.assertEqual(len(refs_by_code["&CR-J-LC 8001"]["latestFiles"]), 1)
-            self.assertFalse(refs_by_code["&CR-J-LB 8001"]["present"])
-            self.assertEqual(refs_by_code["&CR-J-LB 8001"]["latestFiles"], [])
+            self.assertTrue(refs_by_code["&PR-J-LC 8001"]["present"])
+            self.assertEqual(len(refs_by_code["&PR-J-LC 8001"]["latestFiles"]), 1)
+            self.assertFalse(refs_by_code["&PR-J-LB 8001"]["present"])
+            self.assertEqual(refs_by_code["&PR-J-LB 8001"]["latestFiles"], [])
 
             # Fallback entity match when target doesn't match path/doc_code
             self.assertEqual(fallback["matchedBy"], "entity")
@@ -393,7 +393,7 @@ class TestIndexSearchTagAndArea(unittest.TestCase):
             rc_a, out_a = _run_cli(["area", "8003", "--dir", str(root), "--latest", "--limit", "50"])
             self.assertEqual(rc_a, 0)
             self.assertEqual(out_a["verb"], "area")
-            self.assertIn("&CR-J-LB 8001", out_a["data"]["missingDocRefs"])
+            self.assertIn("&PR-J-LB 8001", out_a["data"]["missingDocRefs"])
 
 
 class TestProfilesAndReport(unittest.TestCase):
@@ -402,16 +402,16 @@ class TestProfilesAndReport(unittest.TestCase):
         isa = load_profile("isa-5.1")
         generic = load_profile("generic")
 
-        self.assertEqual(classify_doc_role("01/&CR-E-LB 7002_Rev.0.xlsm", "&CR-E-LB 7002", ".xlsm", iec), "catalog")
+        self.assertEqual(classify_doc_role("01/&PR-E-LB 7002_Rev.0.xlsm", "&PR-E-LB 7002", ".xlsm", iec), "catalog")
         self.assertEqual(classify_doc_role("02/Lista de Materiais.xlsx", None, ".xlsx", generic), "catalog")
-        self.assertEqual(classify_doc_role("02/&CR-J-LC 8001.xlsx", "&CR-J-LC 8001", ".xlsx", iec), "cable_list")
+        self.assertEqual(classify_doc_role("02/&PR-J-LC 8001.xlsx", "&PR-J-LC 8001", ".xlsx", iec), "cable_list")
         self.assertEqual(classify_doc_role("02/Planta_Baixa_Area1.pdf", None, ".pdf", generic), "layout")
-        self.assertEqual(classify_doc_role("02/&CR-J-ZC 8003.pdf", "&CR-J-ZC 8003", ".pdf", iec), "layout")
-        self.assertEqual(classify_doc_role("02/&CR-J-ZH 8005.pdf", "&CR-J-ZH 8005", ".pdf", iec), "typical")
-        self.assertEqual(classify_doc_role("02/&CR-P-FP 1001_PID.pdf", "&CR-P-FP 1001", ".pdf", iec), "pid")
+        self.assertEqual(classify_doc_role("02/&PR-J-ZC 8003.pdf", "&PR-J-ZC 8003", ".pdf", iec), "layout")
+        self.assertEqual(classify_doc_role("02/&PR-J-ZH 8005.pdf", "&PR-J-ZH 8005", ".pdf", iec), "typical")
+        self.assertEqual(classify_doc_role("02/&PR-P-FP 1001_PID.pdf", "&PR-P-FP 1001", ".pdf", iec), "pid")
         self.assertEqual(classify_doc_role("05/Folha de Dados PT.pdf", None, ".pdf", generic), "datasheet")
         self.assertEqual(classify_doc_role("03/Cotacao_SOV_Rev0.xlsx", None, ".xlsx", generic), "quotation")
-        self.assertEqual(classify_doc_role("02/&CR-E-SD 7001 Memorial Descritivo.pdf", "&CR-E-SD 7001", ".pdf", iec), "spec")
+        self.assertEqual(classify_doc_role("02/&PR-E-SD 7001 Memorial Descritivo.pdf", "&PR-E-SD 7001", ".pdf", iec), "spec")
         self.assertEqual(classify_doc_role("01/ISA-5.1_IO_LIST.xlsx", None, ".xlsx", isa), "catalog")
         self.assertEqual(classify_doc_role("02/LOOP-TYP-01.pdf", None, ".pdf", isa), "typical")
         self.assertEqual(classify_doc_role("03/DS-PIT-101.pdf", None, ".pdf", isa), "datasheet")
@@ -428,7 +428,7 @@ class TestProfilesAndReport(unittest.TestCase):
                 for i in range(3):
                     conn.execute(
                         "INSERT INTO files(rel_path, ext, size, mtime, sha256, doc_code) VALUES (?,?,?,?,?,?)",
-                        (f"f{i}.pdf", ".pdf", 10, 1.0, f"sha{i}", f"&CR-J-ZC 800{i}"),
+                        (f"f{i}.pdf", ".pdf", 10, 1.0, f"sha{i}", f"&PR-J-ZC 800{i}"),
                     )
                 conn.commit()
                 self.assertEqual(detect_profile(conn), "iec-61355")
@@ -449,7 +449,7 @@ class TestProfilesAndReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             # 1. Memorial (catalog)
-            mem = root / "01 - Docs" / "&CR-E-LB 7002_Rev.0.xlsx"
+            mem = root / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -462,7 +462,7 @@ class TestProfilesAndReport(unittest.TestCase):
                 },
             )
             # 2. Cable list (LC)
-            lc = root / "02 - Inst" / "&CR-J-LC 8001_Rev.0.xlsx"
+            lc = root / "02 - Inst" / "&PR-J-LC 8001_Rev.0.xlsx"
             _make_xlsx(
                 lc,
                 {
@@ -475,11 +475,11 @@ class TestProfilesAndReport(unittest.TestCase):
                     ]
                 },
             )
-            # 3. Layout (ZC) citing existing &CR-J-LC 8001, missing &CR-J-ZK 8009, and orphan tag TIT-999
-            zc = root / "02 - Inst" / "&CR-J-ZC 8003_Rev.0.pdf"
-            _make_pdf(zc, ["Planta Inst See &CR-J-LC 8001 and &CR-J-ZK 8009 PIT-101 TIT-999"])
+            # 3. Layout (ZC) citing existing &PR-J-LC 8001, missing &PR-J-ZK 8009, and orphan tag TIT-999
+            zc = root / "02 - Inst" / "&PR-J-ZC 8003_Rev.0.pdf"
+            _make_pdf(zc, ["Planta Inst See &PR-J-LC 8001 and &PR-J-ZK 8009 PIT-101 TIT-999"])
             # 4. Typical (ZH) linking PIT-101
-            zh = root / "02 - Inst" / "&CR-J-ZH 8005_Rev.0.pdf"
+            zh = root / "02 - Inst" / "&PR-J-ZH 8005_Rev.0.pdf"
             _make_pdf(zh, ["Tipico montagem PIT-101"])
 
             db_path = root / ".proj-index.sqlite"
@@ -491,7 +491,7 @@ class TestProfilesAndReport(unittest.TestCase):
                 self.assertEqual(model["meta"]["profileUsed"], "iec-61355")
                 self.assertEqual(model["catalogAudit"]["summary"]["lcCodesMatchedInMemorial"], 1)
                 self.assertEqual(model["catalogAudit"]["summary"]["lcCodesMissingFromMemorial"], 1)
-                self.assertEqual(model["inventory"]["missingDocRefs"][0]["docRef"], "&CR-J-ZK 8009")
+                self.assertEqual(model["inventory"]["missingDocRefs"][0]["docRef"], "&PR-J-ZK 8009")
 
                 trace_by_tag = {t["tag"]: t for t in model["traceMatrix"]}
                 self.assertEqual(trace_by_tag["PIT-101"]["status"], "OK")
@@ -537,7 +537,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
             md_text = (out_dir / "report.md").read_text(encoding="utf-8")
             self.assertIn("CBL-MISSING", md_text)
-            self.assertIn("&CR-J-ZK 8009", md_text)
+            self.assertIn("&PR-J-ZK 8009", md_text)
             self.assertIn("BY SKID SUPPLIER", md_text)
 
             html_text = (out_dir / "report.html").read_text(encoding="utf-8")
@@ -563,8 +563,8 @@ class TestProfilesAndReport(unittest.TestCase):
 
         self.assertEqual(
             extract_doc_title(
-                r"02\&CR-J-ZC 8005_Rev.0 - PLANTA INSTRUMENTAÇÃO 611 VAPORIZADORES O2.pdf",
-                "&CR-J-ZC 8005",
+                r"02\&PR-J-ZC 8005_Rev.0 - PLANTA INSTRUMENTAÇÃO 611 VAPORIZADORES O2.pdf",
+                "&PR-J-ZC 8005",
             ),
             "PLANTA INSTRUMENTAÇÃO 611 VAPORIZADORES O2",
         )
@@ -572,13 +572,13 @@ class TestProfilesAndReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             # Older copy has descriptive title; latest copy omits it -> docTitleMap must preserve it
-            zc_old = root / "_old" / "&CR-J-ZC 8005_Rev.0 - PLANTA INSTRUMENTAÇÃO 611 VAPORIZADORES O2.pdf"
+            zc_old = root / "_old" / "&PR-J-ZC 8005_Rev.0 - PLANTA INSTRUMENTAÇÃO 611 VAPORIZADORES O2.pdf"
             _make_pdf(zc_old, ["Old rev"])
 
-            zc_latest = root / "EMISSAO-B" / "&CR-J-ZC 8005_Rev.1.pdf"
+            zc_latest = root / "EMISSAO-B" / "&PR-J-ZC 8005_Rev.1.pdf"
             _make_pdf(zc_latest, ["Area 8005"], annots_page1=["ES-8307", "FIT-501"])
 
-            lc = root / "EMISSAO-B" / "&CR-J-LC 8005_Rev.0.xlsx"
+            lc = root / "EMISSAO-B" / "&PR-J-LC 8005_Rev.0.xlsx"
             _make_xlsx(lc, {"Cabos": [["TAG", "COD. ENG."], ["ES8307", "CBL-001"]]})
 
             db_path = root / ".proj-index.sqlite"
@@ -626,7 +626,7 @@ class TestProfilesAndReport(unittest.TestCase):
             root = Path(tmp)
 
             # 1. Memorial with used-in-scope, used-in-other-scope, and truly unused items
-            mem = root / "01 - Docs" / "&CR-E-LB 7002_Rev.0.xlsx"
+            mem = root / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -642,7 +642,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
             # 2. LC workbook with BOTH LC_Planilhada (consolidated) and SK-1601 (detail)
             # Must extract ONLY from LC_Planilhada so CBL-001 counts as 1, not 2!
-            lc = root / "02 - Inst" / "&CR-J-LC 8001_Rev.0.xlsx"
+            lc = root / "02 - Inst" / "&PR-J-LC 8001_Rev.0.xlsx"
             _make_xlsx(
                 lc,
                 {
@@ -662,11 +662,11 @@ class TestProfilesAndReport(unittest.TestCase):
             self.assertEqual(counts, {"CBL-001": 1, "CBL-MISS": 1})
 
             # 3. Two layouts in scope (causing overlapLayouts for PIT-101) + Eletrica doc mentioning ELT-003
-            zc_a = root / "02 - Inst" / "&CR-J-ZC 8003_Rev.0.pdf"
+            zc_a = root / "02 - Inst" / "&PR-J-ZC 8003_Rev.0.pdf"
             _make_pdf(zc_a, ["Planta 8003 PIT-101 COND-002"])
-            zc_b = root / "02 - Inst" / "&CR-J-ZC 8005_Rev.0.pdf"
+            zc_b = root / "02 - Inst" / "&PR-J-ZC 8005_Rev.0.pdf"
             _make_pdf(zc_b, ["Planta 8005 PIT-101"])
-            elec = root / "03 - Eletrica" / "&CR-E-ZA 6001_Rev.0.pdf"
+            elec = root / "03 - Eletrica" / "&PR-E-ZA 6001_Rev.0.pdf"
             _make_pdf(elec, ["Planta Eletrica ELT-003"])
 
             db_path = root / ".proj-index.sqlite"
@@ -674,13 +674,13 @@ class TestProfilesAndReport(unittest.TestCase):
 
             conn = connect_db(str(db_path))
             try:
-                # Simulate a .dwg index entry for the SAME doc_code &CR-J-ZC 8003 with same chunks/entities
-                pdf_row = conn.execute("SELECT sha256 FROM files WHERE doc_code='&CR-J-ZC 8003'").fetchone()
+                # Simulate a .dwg index entry for the SAME doc_code &PR-J-ZC 8003 with same chunks/entities
+                pdf_row = conn.execute("SELECT sha256 FROM files WHERE doc_code='&PR-J-ZC 8003'").fetchone()
                 dwg_sha = "dwg_fake_sha_8003"
                 conn.execute(
                     "INSERT INTO files(rel_path, ext, size, mtime, sha256, doc_code, rev, rev_num, is_old, is_latest, status) "
                     "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (r"02 - Inst\&CR-J-ZC 8003_Rev.0.dwg", ".dwg", 100, 1.0, dwg_sha, "&CR-J-ZC 8003", "0", 0.0, 0, 1, "ok"),
+                    (r"02 - Inst\&PR-J-ZC 8003_Rev.0.dwg", ".dwg", 100, 1.0, dwg_sha, "&PR-J-ZC 8003", "0", 0.0, 0, 1, "ok"),
                 )
                 conn.execute(
                     "INSERT INTO chunks(sha256, kind, location, text) VALUES (?,?,?,?)",
@@ -694,7 +694,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
                 model = build_report_model(conn, profile_name="iec-61355", scope="02 - Inst")
                 cat_by_code = {c["codigo"]: c for c in model["catalogAudit"]["catalogItems"]}
-                # COND-002 appears in .pdf + .dwg of &CR-J-ZC 8003 -> must count as 1 unique doc!
+                # COND-002 appears in .pdf + .dwg of &PR-J-ZC 8003 -> must count as 1 unique doc!
                 self.assertEqual(cat_by_code["COND-002"]["status"], "USED_IN_SCOPE")
                 self.assertEqual(cat_by_code["COND-002"]["scopeDocCount"], 1)
                 self.assertEqual(cat_by_code["ELT-003"]["status"], "USED_OTHER_SCOPE")
@@ -705,7 +705,7 @@ class TestProfilesAndReport(unittest.TestCase):
                 pit = trace_by_tag["PIT-101"]
                 # PIT-101 is in ZC 8003 (.pdf + .dwg = 1 doc), ZC 8005 (1 doc), LC 8001 (1 doc) -> 3 unique docs!
                 self.assertEqual(pit["docCount"], 3)
-                self.assertEqual(pit["overlapLayouts"], ["&CR-J-ZC 8003", "&CR-J-ZC 8005"])
+                self.assertEqual(pit["overlapLayouts"], ["&PR-J-ZC 8003", "&PR-J-ZC 8005"])
 
                 out_dir = root / "full_rep"
                 generate_report(conn, str(out_dir), formats=("csv", "html", "json"), scope="02 - Inst")
@@ -727,7 +727,7 @@ class TestProfilesAndReport(unittest.TestCase):
             self.assertIn("Sem ocorrência no Projeto", html_text)
 
     def test_quantities_lc_multicable_dedup_and_rotated_zh_typical(self) -> None:
-        # 1. Rotated 90° typical PDF annotations (exact &CR-J-ZH 8006 layout)
+        # 1. Rotated 90° typical PDF annotations (exact &PR-J-ZH 8006 layout)
         def _box(x: float, y: float) -> str:
             return f"{x-5:.1f},{y-5:.1f},{x+5:.1f},{y+5:.1f}"
 
@@ -758,8 +758,8 @@ class TestProfilesAndReport(unittest.TestCase):
             zh_annots,
             page=2,
             page_title="TÍPICOS PARA TRANSMISSORES",
-            doc_code="&CR-J-ZH 8006",
-            rel_path=r"02 - Inst\&CR-J-ZH 8006_Rev.2.pdf",
+            doc_code="&PR-J-ZH 8006",
+            rel_path=r"02 - Inst\&PR-J-ZH 8006_Rev.2.pdf",
         )
         self.assertEqual(len(zh_entries), 2)
         by_zh = {e["codigo"]: e for e in zh_entries}
@@ -771,7 +771,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            mem = root / "01 - Docs" / "&CR-E-LB 7002_Rev.0.xlsx"
+            mem = root / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -785,7 +785,7 @@ class TestProfilesAndReport(unittest.TestCase):
             )
 
             # LC with consolidated LC_Planilhada + detail sheet; repeated TAG_MULTI must count ONCE!
-            lc = root / "02 - Inst" / "&CR-J-LC 8001_Rev.0.xlsx"
+            lc = root / "02 - Inst" / "&PR-J-LC 8001_Rev.0.xlsx"
             _make_xlsx(
                 lc,
                 {
@@ -804,7 +804,7 @@ class TestProfilesAndReport(unittest.TestCase):
                 },
             )
 
-            lc_q = extract_lc_quantities_from_xlsx(str(lc), doc_code="&CR-J-LC 8001", rel_path=r"02 - Inst\&CR-J-LC 8001_Rev.0.xlsx")
+            lc_q = extract_lc_quantities_from_xlsx(str(lc), doc_code="&PR-J-LC 8001", rel_path=r"02 - Inst\&PR-J-LC 8001_Rev.0.xlsx")
             lc_by_code = {e["codigo"]: e for e in lc_q}
             self.assertEqual(lc_by_code["CBL-1P"]["qty"], 75.5)  # 45.5 + 30 (dup C-101 ignored, SK-1601 ignored)
             self.assertEqual(lc_by_code["MC-8P"]["qty"], 120.0)  # 120 summed ONCE for 3 rows of MCBP-01!
@@ -812,7 +812,7 @@ class TestProfilesAndReport(unittest.TestCase):
             self.assertEqual(lc_by_code["CBL-NEW"]["scope"], "BY SKID SUPPLIER")
 
             # Add rotated ZH typical PDF into SQLite chunks and run full report generation
-            zh_pdf = root / "02 - Inst" / "&CR-J-ZH 8006_Rev.2.pdf"
+            zh_pdf = root / "02 - Inst" / "&PR-J-ZH 8006_Rev.2.pdf"
             _make_pdf(zh_pdf, ["Capa", "TÍPICOS PARA TRANSMISSORES"])
 
             db_path = root / ".proj-index.sqlite"
@@ -820,7 +820,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
             conn = connect_db(str(db_path))
             try:
-                zh_sha = conn.execute("SELECT sha256 FROM files WHERE doc_code='&CR-J-ZH 8006'").fetchone()["sha256"]
+                zh_sha = conn.execute("SELECT sha256 FROM files WHERE doc_code='&PR-J-ZH 8006'").fetchone()["sha256"]
                 for an in zh_annots:
                     conn.execute(
                         "INSERT INTO chunks(sha256, kind, location, page, bbox, text) VALUES (?,?,?,?,?,?)",
@@ -861,7 +861,7 @@ class TestProfilesAndReport(unittest.TestCase):
             root = Path(tmp)
 
             # 1. Memorial
-            mem = root / "01 - Docs" / "&CR-E-LB 7002_Rev.0.xlsx"
+            mem = root / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -909,7 +909,7 @@ class TestProfilesAndReport(unittest.TestCase):
             self.assertTrue(all("TOTAL" not in e["location"] for e in q_entries))
 
             # 3. Typical PDF with SHX annot for EL6 and rotated table for DR2 -> must produce BOM item crops!
-            zh_pdf = root / "02 - Inst" / "&CR-J-ZH 8006_Rev.2.pdf"
+            zh_pdf = root / "02 - Inst" / "&PR-J-ZH 8006_Rev.2.pdf"
             _make_pdf(
                 zh_pdf,
                 ["Capa", "TÍPICOS PARA TRANSMISSORES"],
@@ -921,7 +921,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
             conn = connect_db(str(db_path))
             try:
-                zh_sha = conn.execute("SELECT sha256 FROM files WHERE doc_code='&CR-J-ZH 8006'").fetchone()["sha256"]
+                zh_sha = conn.execute("SELECT sha256 FROM files WHERE doc_code='&PR-J-ZH 8006'").fetchone()["sha256"]
                 # Add rotated table annotations on page 1 (or page 2) for DR2
                 def _box(x: float, y: float) -> str:
                     return f"{x-5:.1f},{y-5:.1f},{x+5:.1f},{y+5:.1f}"
@@ -992,7 +992,7 @@ class TestProfilesAndReport(unittest.TestCase):
             outside_file = root / "secret_outside.txt"
             outside_file.write_text("do not open", encoding="utf-8")
 
-            mem = proj_dir / "01 - Docs" / "&CR-E-LB 7002_Rev.0.xlsx"
+            mem = proj_dir / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -1004,7 +1004,7 @@ class TestProfilesAndReport(unittest.TestCase):
                     ]
                 },
             )
-            pdf = proj_dir / "02 - Inst" / "&CR-J-ZH 8006_Rev.0.pdf"
+            pdf = proj_dir / "02 - Inst" / "&PR-J-ZH 8006_Rev.0.pdf"
             _make_pdf(
                 pdf,
                 ["Capa"],
@@ -1097,7 +1097,7 @@ class TestProfilesAndReport(unittest.TestCase):
             outside_file.write_bytes(b"%PDF-1.4\nsecret")
 
             # Build rotated (270 deg) PDF with faint gray CAD strokes + annotation for ET-8305
-            pdf_rel = "02 - Inst/&CR-J-ZA 9240.001_Rev.0.pdf"
+            pdf_rel = "02 - Inst/&PR-J-ZA 9240.001_Rev.0.pdf"
             pdf_path = proj_dir / pdf_rel
             pdf_path.parent.mkdir(parents=True, exist_ok=True)
             doc = pymupdf.open()
@@ -1198,7 +1198,7 @@ class TestProfilesAndReport(unittest.TestCase):
             outside = root / "outside.xlsx"
             outside.write_bytes(b"secret")
 
-            mem_rel = "01 - Docs/&CR-E-LB 7002.xlsx"
+            mem_rel = "01 - Docs/&PR-E-LB 7002.xlsx"
             mem = proj_dir / mem_rel
             _make_xlsx(
                 mem,
@@ -1209,7 +1209,7 @@ class TestProfilesAndReport(unittest.TestCase):
                     ]
                 },
             )
-            pdf_rel = "02 - Inst/&CR-J-ZH 8006_Rev.0.pdf"
+            pdf_rel = "02 - Inst/&PR-J-ZH 8006_Rev.0.pdf"
             _make_pdf(proj_dir / pdf_rel, ["Capa"], annots_page1=["DR2"])
 
             db_path = proj_dir / ".proj-index.sqlite"
@@ -1312,7 +1312,7 @@ class TestProfilesAndReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             proj_dir = root / "hl_proj"
-            pdf_rel = "02 - Inst/&CR-J-ZA 9240.001_Rev.0.pdf"
+            pdf_rel = "02 - Inst/&PR-J-ZA 9240.001_Rev.0.pdf"
             pdf_path = proj_dir / pdf_rel
             pdf_path.parent.mkdir(parents=True, exist_ok=True)
             doc = pymupdf.open()
@@ -1404,7 +1404,7 @@ class TestProfilesAndReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             proj_dir = root / "xlsx_exp_proj"
-            _make_pdf(proj_dir / "02 - Inst" / "&CR-J-ZH 8006_Rev.0.pdf", ["Capa"], annots_page1=["DR2"])
+            _make_pdf(proj_dir / "02 - Inst" / "&PR-J-ZH 8006_Rev.0.pdf", ["Capa"], annots_page1=["DR2"])
             db_path = proj_dir / ".proj-index.sqlite"
             index_project(str(proj_dir), str(db_path), workers=1)
             rep_dir = proj_dir / ".proj-reports" / "out"
@@ -1486,7 +1486,7 @@ class TestProfilesAndReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             proj_dir = root / "cable_plan_proj"
-            lc_path = proj_dir / "04. ELETRICA" / "&CR-E-LC 7053_Rev.0.xlsx"
+            lc_path = proj_dir / "04. ELETRICA" / "&PR-E-LC 7053_Rev.0.xlsx"
             _make_xlsx(
                 lc_path,
                 {
@@ -1498,7 +1498,7 @@ class TestProfilesAndReport(unittest.TestCase):
                     ]
                 },
             )
-            pdf_path = proj_dir / "04. ELETRICA" / "&CR-E-ZC 7008_Rev.0.pdf"
+            pdf_path = proj_dir / "04. ELETRICA" / "&PR-E-ZC 7008_Rev.0.pdf"
             _make_pdf(pdf_path, ["Planta Eletrica"], annots_page1=["UP3-25", "CCP2LO-8", "PET-3"])
 
             db_path = proj_dir / ".proj-index.sqlite"
@@ -1528,7 +1528,7 @@ class TestProfilesAndReport(unittest.TestCase):
             self.assertGreaterEqual(len(ct_by_tag["UP3-25"]["evidences"]), 1)
             self.assertGreaterEqual(len(ct_by_tag["PET3"]["evidences"]), 1)
 
-            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&CR-E-ZC 7008")
+            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&PR-E-ZC 7008")
             spots = area["interactivePages"][0]["hotspots"]
             up_spot = next((s for s in spots if s["tag"] == "UP3-25"), None)
             self.assertIsNotNone(up_spot)
@@ -1544,7 +1544,7 @@ class TestProfilesAndReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             proj_dir = root / "sec_orphan_proj"
-            pdf_path = proj_dir / "04. ELETRICA" / "&CR-E-ZC 7001_Rev.0.pdf"
+            pdf_path = proj_dir / "04. ELETRICA" / "&PR-E-ZC 7001_Rev.0.pdf"
             pdf_path.parent.mkdir(parents=True, exist_ok=True)
             doc = pymupdf.open()
             p1 = doc.new_page(width=1200, height=800)
@@ -1573,7 +1573,7 @@ class TestProfilesAndReport(unittest.TestCase):
                 conn.close()
 
             model = json.loads((rep_dir / "report_model.json").read_text(encoding="utf-8"))
-            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&CR-E-ZC 7001")
+            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&PR-E-ZC 7001")
             pg_map = {p["page"]: p["hotspots"] for p in area["interactivePages"]}
             self.assertIn(1, pg_map)
             self.assertIn(2, pg_map)
@@ -1597,18 +1597,18 @@ class TestProfilesAndReport(unittest.TestCase):
             proj_dir = root / "ld_inst_proj"
             # Put LD 1302 inside _old so is_old=1 is tested explicitly
             _make_xlsx(
-                proj_dir / "_old" / "Listas_Obsoletos" / "&CR-A-LD 1302 (PT)_2.0.xlsx",
+                proj_dir / "_old" / "Listas_Obsoletos" / "&PR-A-LD 1302 (PT)_2.0.xlsx",
                 {
                     "LD": [
                         ["DOC", "DESCRICAO", "STATUS"],
-                        ["&CR-J-ZC 8001 (PT)", "AREA 510 - ELETROCENTRO INSTRUMENTACAO", "IFC"],
-                        ["&CR-(510)-L-ZL 1001 (PT)", "AREA 510 - ISOMETRICOS DE TUBULACAO", "IFC"],
+                        ["&PR-J-ZC 8001 (PT)", "AREA 510 - ELETROCENTRO INSTRUMENTACAO", "IFC"],
+                        ["&PR-(510)-L-ZL 1001 (PT)", "AREA 510 - ISOMETRICOS DE TUBULACAO", "IFC"],
                     ]
                 },
             )
             # Instrumentation LC with NETWORK and MCC-JB tabs
             _make_xlsx(
-                proj_dir / "05. INSTRUMENTACAO" / "&CR-J-LC 8003_Rev.0.xlsx",
+                proj_dir / "05. INSTRUMENTACAO" / "&PR-J-LC 8003_Rev.0.xlsx",
                 {
                     "NETWORK": [
                         ["FROM", "TO", "CABLE"],
@@ -1620,10 +1620,10 @@ class TestProfilesAndReport(unittest.TestCase):
                     ],
                 },
             )
-            pdf_path = proj_dir / "05. INSTRUMENTACAO" / "&CR-J-ZC 8001_Rev.0.pdf"
+            pdf_path = proj_dir / "05. INSTRUMENTACAO" / "&PR-J-ZC 8001_Rev.0.pdf"
             _make_pdf(
                 pdf_path,
-                ["Ref &CR-L-ZL 1001"],
+                ["Ref &PR-L-ZL 1001"],
                 annots_page1=["CFO-RM2600-ES8307", "MCS(16P)-LO-PJ-03", "CFO-P2-A2"],
             )
 
@@ -1645,10 +1645,10 @@ class TestProfilesAndReport(unittest.TestCase):
                 conn.close()
 
             model = json.loads((rep_dir / "report_model.json").read_text(encoding="utf-8"))
-            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&CR-J-ZC 8001")
+            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&PR-J-ZC 8001")
             self.assertEqual(area["doc_title"], "AREA 510 - ELETROCENTRO INSTRUMENTACAO")
 
-            miss = next(r for r in model["inventory"]["missingDocRefs"] if r["docRef"] == "&CR-L-ZL 1001")
+            miss = next(r for r in model["inventory"]["missingDocRefs"] if r["docRef"] == "&PR-L-ZL 1001")
             self.assertEqual(miss["doc_title"], "AREA 510 - ISOMETRICOS DE TUBULACAO")
 
             spots = {h["tag"]: h for h in area["interactivePages"][0]["hotspots"]}
@@ -1666,11 +1666,11 @@ class TestProfilesAndReport(unittest.TestCase):
             proj_dir = root / "fallback_sec_proj"
             # Cable List for UP3-25
             _make_xlsx(
-                proj_dir / "05. INSTRUMENTACAO" / "&CR-J-LC 8003_Rev.0.xlsx",
+                proj_dir / "05. INSTRUMENTACAO" / "&PR-J-LC 8003_Rev.0.xlsx",
                 {"UP": [["CIRC.", "COD. ENG"], ["UP3-25", "CMEPR34"]]},
             )
             # Rev 1.0 (EMISSAO-A) WITH SHX annots: inst_tag, cable, and same-page section cut
-            p_old = proj_dir / "05. INSTRUMENTACAO" / "EMISSAO-A" / "&CR-J-ZC 8003 (PT)_1.0.pdf"
+            p_old = proj_dir / "05. INSTRUMENTACAO" / "EMISSAO-A" / "&PR-J-ZC 8003 (PT)_1.0.pdf"
             p_old.parent.mkdir(parents=True, exist_ok=True)
             doc1 = pymupdf.open()
             pg1 = doc1.new_page(width=1200, height=800)
@@ -1682,7 +1682,7 @@ class TestProfilesAndReport(unittest.TestCase):
             doc1.close()
 
             # Rev 2.0 (EMISSAO-B, latest) plotted with PDFSHX=0 -> ZERO annots!
-            p_new = proj_dir / "05. INSTRUMENTACAO" / "EMISSAO-B" / "&CR-J-ZC 8003 (PT)_2.0.pdf"
+            p_new = proj_dir / "05. INSTRUMENTACAO" / "EMISSAO-B" / "&PR-J-ZC 8003 (PT)_2.0.pdf"
             p_new.parent.mkdir(parents=True, exist_ok=True)
             doc2 = pymupdf.open()
             doc2.new_page(width=1200, height=800)
@@ -1707,7 +1707,7 @@ class TestProfilesAndReport(unittest.TestCase):
                 conn.close()
 
             model = json.loads((rep_dir / "report_model.json").read_text(encoding="utf-8"))
-            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&CR-J-ZC 8003")
+            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&PR-J-ZC 8003")
             self.assertIn("EMISSAO-B", area["rel_path"])
             self.assertEqual(area.get("annotFallbackRev"), "1.0")
 
@@ -1734,7 +1734,7 @@ class TestProfilesAndReport(unittest.TestCase):
             proj_dir.mkdir(parents=True, exist_ok=True)
 
             # Rev 1.0 (EMISSAO-A) with OLD y=100..120
-            p_old = proj_dir / "05. INSTRUMENTACAO" / "EMISSAO-A" / "&CR-J-ZC 8006 (PT)_1.0.pdf"
+            p_old = proj_dir / "05. INSTRUMENTACAO" / "EMISSAO-A" / "&PR-J-ZC 8006 (PT)_1.0.pdf"
             p_old.parent.mkdir(parents=True, exist_ok=True)
             d1 = pymupdf.open()
             pg1 = d1.new_page(width=1200, height=800)
@@ -1743,7 +1743,7 @@ class TestProfilesAndReport(unittest.TestCase):
             d1.close()
 
             # Rev 2.0 (EMISSAO-B) plotted with PDFSHX=0 (0 annots) + same-rev .dwg sibling
-            p_new = proj_dir / "05. INSTRUMENTACAO" / "EMISSAO-B" / "&CR-J-ZC 8006 (PT)_2.0.pdf"
+            p_new = proj_dir / "05. INSTRUMENTACAO" / "EMISSAO-B" / "&PR-J-ZC 8006 (PT)_2.0.pdf"
             p_new.parent.mkdir(parents=True, exist_ok=True)
             d2 = pymupdf.open()
             d2.new_page(width=1200, height=800)
@@ -1771,7 +1771,7 @@ class TestProfilesAndReport(unittest.TestCase):
             conn = connect_db(str(db_path))
             try:
                 frow = conn.execute(
-                    "SELECT annots FROM files WHERE is_latest = 1 AND ext = '.pdf' AND doc_code = '&CR-J-ZC 8006'"
+                    "SELECT annots FROM files WHERE is_latest = 1 AND ext = '.pdf' AND doc_code = '&PR-J-ZC 8006'"
                 ).fetchone()
                 self.assertEqual(frow["annots"], 2)
                 generate_report(
@@ -1787,7 +1787,7 @@ class TestProfilesAndReport(unittest.TestCase):
                 conn.close()
 
             model = json.loads((rep_dir / "report_model.json").read_text(encoding="utf-8"))
-            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&CR-J-ZC 8006")
+            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&PR-J-ZC 8006")
             self.assertIsNone(area.get("annotFallbackRev"))
             spots = {h["tag"]: h for h in area["interactivePages"][0]["hotspots"]}
             self.assertIn("PT-8305", spots)
@@ -1802,7 +1802,7 @@ class TestProfilesAndReport(unittest.TestCase):
             proj_dir = root / "coverage_proj"
             proj_dir.mkdir(parents=True, exist_ok=True)
 
-            p_pdf = proj_dir / "05. INSTRUMENTACAO" / "&CR-J-ZC 8004 (PT)_2.0.pdf"
+            p_pdf = proj_dir / "05. INSTRUMENTACAO" / "&PR-J-ZC 8004 (PT)_2.0.pdf"
             p_pdf.parent.mkdir(parents=True, exist_ok=True)
             doc = pymupdf.open()
             pg = doc.new_page(width=1200, height=800)
@@ -1839,7 +1839,7 @@ class TestProfilesAndReport(unittest.TestCase):
                 conn.close()
 
             model = json.loads((rep_dir / "report_model.json").read_text(encoding="utf-8"))
-            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&CR-J-ZC 8004")
+            area = next(a for a in model["areasSummary"] if a["doc_code"] == "&PR-J-ZC 8004")
             spots = {h["tag"]: h for h in area["interactivePages"][0]["hotspots"]}
 
             for cable_tag in ("CTT-TE3616-1", "CTT-TE65", "CP-XSHH3801", "CR-FV1-P1", "CBP-TE1610"):
@@ -1857,7 +1857,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
 
 class TestHookupAudit(unittest.TestCase):
-    """Unit & integration tests for hookup.py (ZH 8001/8002/8006, gridline snap, Swagelok filter, Tubing & Mecanica)."""
+    """Unit & integration tests for hookup.py (ZH 8001/8002/8006, gridline snap, fitting-vendor filter, Tubing & Mecanica)."""
 
     @staticmethod
     def _make_zh_pdf(
@@ -1949,8 +1949,8 @@ class TestHookupAudit(unittest.TestCase):
         doc.close()
 
     @staticmethod
-    def _make_solo_quote_pdf(path: Path, rows: List[tuple], header_text: str = "PROPOSTA SWAGELOK") -> None:
-        """Create a synthetic Swagelok quote PDF with horizontal table lines and text words."""
+    def _make_solo_quote_pdf(path: Path, rows: List[tuple], header_text: str = "PROPOSTA FITTINGS") -> None:
+        """Create a synthetic fitting-vendor quote PDF with horizontal table lines and text words."""
         path.parent.mkdir(parents=True, exist_ok=True)
         doc = pymupdf.open()
         pg = doc.new_page(width=595, height=842)
@@ -1989,23 +1989,23 @@ class TestHookupAudit(unittest.TestCase):
         self.assertEqual(_norm_code("THT-3R60-6.35-0.89-O2"), 'TUBING 1/4" x 0.035" (0.89mm)')
 
         self.assertEqual(
-            _canonical_bom_key("&CR-J-ZH 8001", 2, "CONECTOR MACHO", '1/2"', "SS-810-8"),
+            _canonical_bom_key("&PR-J-ZH 8001", 2, "CONECTOR MACHO", '1/2"', "SS-810-8"),
             "SS-810-1-8 [PNEUM]",
         )
         self.assertEqual(
-            _canonical_bom_key("&CR-J-ZH 8002", 3, "CONECTOR MACHO", '1/2"', "SS-810-8"),
+            _canonical_bom_key("&PR-J-ZH 8002", 3, "CONECTOR MACHO", '1/2"', "SS-810-8"),
             "SS-810-1-8",
         )
         self.assertEqual(
-            _canonical_bom_key("&CR-J-ZH 8001", 2, "TUBING INOX", '1/2" x 0,049"', ""),
+            _canonical_bom_key("&PR-J-ZH 8001", 2, "TUBING INOX", '1/2" x 0,049"', ""),
             'TUBING 1/2" x 0.049" (1.24mm) [PNEUM]',
         )
         self.assertEqual(
-            _canonical_bom_key("&CR-J-ZH 8002", 4, "MANIFOLD 3 VIAS", '1/2"', "P/CLIENT"),
+            _canonical_bom_key("&PR-J-ZH 8002", 4, "MANIFOLD 3 VIAS", '1/2"', "P/CLIENT"),
             "BY_CLIENT",
         )
         self.assertEqual(
-            _canonical_bom_key("&CR-J-ZH 8002", 12, "MANGUEIRA HIDRAULICA", '1 1/2"', ""),
+            _canonical_bom_key("&PR-J-ZH 8002", 12, "MANGUEIRA HIDRAULICA", '1 1/2"', ""),
             "MANG-SAE100R3-1.5-3M",
         )
 
@@ -2019,7 +2019,7 @@ class TestHookupAudit(unittest.TestCase):
         from proj_cli.hookup import _parse_zh_pdf
 
         with tempfile.TemporaryDirectory() as td:
-            pdf_path = Path(td) / "&CR-J-ZH 8002_Rev.0.pdf"
+            pdf_path = Path(td) / "&PR-J-ZH 8002_Rev.0.pdf"
             self._make_zh_pdf(
                 pdf_path,
                 bom_rows=[
@@ -2029,11 +2029,11 @@ class TestHookupAudit(unittest.TestCase):
                 instruments=[
                     ("PT/FT-800", "VPSA#1", "FP-101", ""),
                 ],
-                notes=["LIMPEZA P/ O2 CONFORME LS 034-60X"],
+                notes=["LIMPEZA P/ O2 CONFORME SPEC-O2-01"],
                 with_gridlines=True,
             )
 
-            pages = _parse_zh_pdf(str(pdf_path), "&CR-J-ZH 8002_Rev.0.pdf", "&CR-J-ZH 8002")
+            pages = _parse_zh_pdf(str(pdf_path), "&PR-J-ZH 8002_Rev.0.pdf", "&PR-J-ZH 8002")
             self.assertEqual(len(pages), 1)
             pg0 = pages[0]
             self.assertTrue(pg0["o2Req"])
@@ -2059,7 +2059,7 @@ class TestHookupAudit(unittest.TestCase):
             self.assertIsNotNone(b0["normBbox"])
             self.assertLess(b0["normBbox"][3], b1["normBbox"][1])
 
-    def test_build_hookup_audit_swagelok_filter_and_tubing_mecanica_report(self) -> None:
+    def test_build_hookup_audit_vendor_filter_and_tubing_mecanica_report(self) -> None:
         import re
         import subprocess
         from proj_cli.hookup import build_hookup_audit
@@ -2077,20 +2077,20 @@ class TestHookupAudit(unittest.TestCase):
             finally:
                 conn_empty.close()
 
-            # 2) Full hookup project with ZH 8001, ZH 8002, ZH 8006 + decoy SOLO PDF + real Swagelok SOLO PDF
+            # 2) Full hookup project with ZH 8001, ZH 8002, ZH 8006 + decoy SOLO PDF + real fitting-vendor SOLO PDF
             proj_dir = root / "hookup_proj"
             self._make_zh_pdf(
-                proj_dir / "05. INSTRUMENTACAO" / "&CR-J-ZH 8002_Rev.0.pdf",
+                proj_dir / "05. INSTRUMENTACAO" / "&PR-J-ZH 8002_Rev.0.pdf",
                 bom_rows=[
                     (1, '1/2"', "CONECTOR MACHO", "SS-810-8", "2 pç", "157 pç"),
                     (2, '1/4"', "CONECTOR MACHO", "SS-400-1-4", "2 pç", "18 pç"),
                     (3, '1/2"', "VALVULA ESFERA", "SS-45S8", "1 pç", "63 pç"),
                 ],
                 instruments=[("PT/FT-800", "VPSA#1", "FP-101", "")],
-                notes=["LIMPEZA P/ O2 CONFORME LS 034-60X"],
+                notes=["LIMPEZA P/ O2 CONFORME SPEC-O2-01"],
             )
             self._make_zh_pdf(
-                proj_dir / "05. INSTRUMENTACAO" / "&CR-J-ZH 8001_Rev.0.pdf",
+                proj_dir / "05. INSTRUMENTACAO" / "&PR-J-ZH 8001_Rev.0.pdf",
                 bom_rows=[
                     (1, '1/2"', "CONECTOR MACHO", "SS-810-8", "1 pç", "33 pç"),
                     (2, '1/2" x 0,049"', "TUBING INOX 316", "", "5 m", "90 m"),
@@ -2098,22 +2098,22 @@ class TestHookupAudit(unittest.TestCase):
                 instruments=[("PV-1640A", "TC-1640", "FP-201", "")],
                 notes=["AR DE INSTRUMENTO"],
             )
-            self._make_zh8006_pdf(proj_dir / "05. INSTRUMENTACAO" / "&CR-J-ZH 8006_Rev.0.pdf")
+            self._make_zh8006_pdf(proj_dir / "05. INSTRUMENTACAO" / "&PR-J-ZH 8006_Rev.0.pdf")
 
-            # Decoy *SOLO*.pdf (alphabetically first) — transformer quote without Swagelok codes
+            # Decoy *SOLO*.pdf (alphabetically first) — transformer quote without fitting-vendor codes
             _make_pdf(
                 proj_dir / "02 - Cotacoes e Materiais" / "Cotacoes" / "001_TRANSFORMADOR_SOLO.pdf",
                 ["COTACAO TRANSFORMADOR A SECO 1500kVA MONTAGEM SOLO"],
             )
-            # Real Swagelok quote PDF
+            # Real fitting-vendor quote PDF
             self._make_solo_quote_pdf(
-                proj_dir / "02 - Cotacoes e Materiais" / "Cotacoes" / "10112026_SOLO_SWAGELOK.pdf",
+                proj_dir / "02 - Cotacoes e Materiais" / "Cotacoes" / "20260101_VENDOR_FITTINGS.pdf",
                 rows=[
                     (1, "SS-810-1-8-O2", "CONECTOR MACHO 1/2", "157"),
                     (2, "SS-400-1-4-O2", "CONECTOR MACHO 1/4", "36"),
                     (3, "SS-45S8-SC11", "VALVULA ESFERA 1/2", "63"),
                 ],
-                header_text="PROPOSTA COMERCIAL SWAGELOK - TUBING E CONEXOES",
+                header_text="PROPOSTA COMERCIAL FITTINGS - TUBING E CONEXOES",
             )
 
             db_path = proj_dir / ".proj-index.sqlite"
@@ -2125,8 +2125,8 @@ class TestHookupAudit(unittest.TestCase):
                 self.assertIsNotNone(audit)
                 assert audit is not None
 
-                # Swagelok content filter must reject 001_TRANSFORMADOR_SOLO.pdf and select 10112026_SOLO_SWAGELOK.pdf
-                self.assertIn("10112026_SOLO_SWAGELOK.pdf", audit["summary"]["vendorQuoteRelPath"])
+                # fitting-vendor content filter must reject 001_TRANSFORMADOR_SOLO.pdf and select 20260101_VENDOR_FITTINGS.pdf
+                self.assertIn("20260101_VENDOR_FITTINGS.pdf", audit["summary"]["vendorQuoteRelPath"])
                 self.assertNotIn("001_TRANSFORMADOR_SOLO.pdf", audit["summary"]["vendorQuoteRelPath"])
                 self.assertEqual(audit["summary"]["totalItems"], 44)
 
@@ -2161,9 +2161,9 @@ class TestHookupAudit(unittest.TestCase):
 
                 # 2D docs grouped under 03 · Típicos & Cotação
                 p2d_codes = {d["doc_code"] for d in audit["p2dDocs"]}
-                self.assertIn("&CR-J-ZH 8001", p2d_codes)
-                self.assertIn("&CR-J-ZH 8002", p2d_codes)
-                self.assertIn("&CR-J-ZH 8006", p2d_codes)
+                self.assertIn("&PR-J-ZH 8001", p2d_codes)
+                self.assertIn("&PR-J-ZH 8002", p2d_codes)
+                self.assertIn("&PR-J-ZH 8006", p2d_codes)
                 self.assertIn("COTAÇÃO (Tubing)", p2d_codes)
                 for d in audit["p2dDocs"]:
                     self.assertEqual(d["p2dGroup"], "03 · Típicos & Cotação (Tubing / Hook-up)")
@@ -2215,15 +2215,15 @@ class TestDiffRev(unittest.TestCase):
             rev1 = root / "rev1"
 
             # --- Rev 0 ---
-            _make_pdf(rev0 / "&CR-J-ZC 8002_Rev.0.pdf", ["Area 8002 TT-202"])
+            _make_pdf(rev0 / "&PR-J-ZC 8002_Rev.0.pdf", ["Area 8002 TT-202"])
             _make_pdf(
-                rev0 / "&CR-J-ZC 8003_Rev.0.pdf",
+                rev0 / "&PR-J-ZC 8003_Rev.0.pdf",
                 ["Area 8003"],
                 annots_page1=["PIT-101", "JB-6550"],
             )
-            _make_pdf(rev0 / "&CR-J-ZH 8001_Rev.0.pdf", ["Tipico fixo"])
+            _make_pdf(rev0 / "&PR-J-ZH 8001_Rev.0.pdf", ["Tipico fixo"])
             _make_xlsx(
-                rev0 / "&CR-E-LB 7002_Rev.0.xlsx",
+                rev0 / "&PR-E-LB 7002_Rev.0.xlsx",
                 {
                     "Lista": [
                         ["ITEM", "AGRUPAMENTO", "CÓD. ENG.", "DESCRIÇÃO"],
@@ -2234,7 +2234,7 @@ class TestDiffRev(unittest.TestCase):
                 },
             )
             _make_xlsx(
-                rev0 / "&CR-J-LC 8001_Rev.0.xlsx",
+                rev0 / "&PR-J-LC 8001_Rev.0.xlsx",
                 {
                     "LC_Planilhada": [
                         ["TAG", "TAG_CABO", "COD. ENG", "COMP", "BOBINA_CABO"],
@@ -2246,18 +2246,18 @@ class TestDiffRev(unittest.TestCase):
             # --- Rev 1 ---
             # 8002 removed; 8003 changed (Rev.1, 2 pages, extra annot); 8004 added; ZH 8001 unchanged (exact copy)
             _make_pdf(
-                rev1 / "&CR-J-ZC 8003_Rev.1.pdf",
+                rev1 / "&PR-J-ZC 8003_Rev.1.pdf",
                 ["Area 8003 Rev 1", "Sheet 2"],
                 annots_page1=["PIT-101", "JB-6550", "FIT-301"],
             )
             _make_pdf(
-                rev1 / "&CR-J-ZC 8004_Rev.0.pdf",
+                rev1 / "&PR-J-ZC 8004_Rev.0.pdf",
                 ["Area 8004 PIT-101"],
                 annots_page1=["CSUV301A"],
             )
-            shutil.copy2(rev0 / "&CR-J-ZH 8001_Rev.0.pdf", rev1 / "&CR-J-ZH 8001_Rev.0.pdf")
+            shutil.copy2(rev0 / "&PR-J-ZH 8001_Rev.0.pdf", rev1 / "&PR-J-ZH 8001_Rev.0.pdf")
             _make_xlsx(
-                rev1 / "&CR-E-LB 7002_Rev.1.xlsx",
+                rev1 / "&PR-E-LB 7002_Rev.1.xlsx",
                 {
                     "Lista": [
                         ["ITEM", "AGRUPAMENTO", "CÓD. ENG.", "DESCRIÇÃO"],
@@ -2268,7 +2268,7 @@ class TestDiffRev(unittest.TestCase):
                 },
             )
             _make_xlsx(
-                rev1 / "&CR-J-LC 8001_Rev.1.xlsx",
+                rev1 / "&PR-J-LC 8001_Rev.1.xlsx",
                 {
                     "LC_Planilhada": [
                         ["TAG", "TAG_CABO", "COD. ENG", "COMP", "BOBINA_CABO"],
@@ -2304,11 +2304,11 @@ class TestDiffRev(unittest.TestCase):
             d_added = {d["key"] for d in data["drawings"]["added"]}
             d_removed = {d["key"] for d in data["drawings"]["removed"]}
             d_changed = {d["key"]: d["changes"] for d in data["drawings"]["changed"]}
-            self.assertEqual(d_added, {"&CR-J-ZC 8004"})
-            self.assertEqual(d_removed, {"&CR-J-ZC 8002"})
-            self.assertIn("&CR-J-ZC 8003", d_changed)
-            self.assertEqual(d_changed["&CR-J-ZC 8003"]["rev"], {"from": "0", "to": "1"})
-            self.assertEqual(d_changed["&CR-J-ZC 8003"]["pages"], {"from": 1, "to": 2})
+            self.assertEqual(d_added, {"&PR-J-ZC 8004"})
+            self.assertEqual(d_removed, {"&PR-J-ZC 8002"})
+            self.assertIn("&PR-J-ZC 8003", d_changed)
+            self.assertEqual(d_changed["&PR-J-ZC 8003"]["rev"], {"from": "0", "to": "1"})
+            self.assertEqual(d_changed["&PR-J-ZC 8003"]["pages"], {"from": 1, "to": 2})
             self.assertEqual(data["summary"]["drawings"]["unchanged"], 1)
 
             # Tags diff
@@ -2319,7 +2319,7 @@ class TestDiffRev(unittest.TestCase):
             self.assertIn("CSUV301A", t_added)
             self.assertIn("TT-202", t_removed)
             self.assertIn("PIT-101", t_changed)
-            self.assertEqual(t_changed["PIT-101"]["addedDocs"], ["&CR-J-ZC 8004"])
+            self.assertEqual(t_changed["PIT-101"]["addedDocs"], ["&PR-J-ZC 8004"])
 
             # BOM diff
             b_added = {b["codigo"] for b in data["bom"]["added"]}
@@ -2397,8 +2397,8 @@ class TestDiffRev(unittest.TestCase):
 
             # 2. In-DB emission diff (EMISSAO-A vs EMISSAO-B inside a single SQLite DB)
             proj_dir = root / "single_proj"
-            _make_pdf(proj_dir / "EMISSAO-A" / "&CR-J-ZC 8003_Rev.0.pdf", ["Layout Rev 0 PIT-101"])
-            _make_pdf(proj_dir / "EMISSAO-B" / "&CR-J-ZC 8003_Rev.1.pdf", ["Layout Rev 1 PIT-101 FIT-202"])
+            _make_pdf(proj_dir / "EMISSAO-A" / "&PR-J-ZC 8003_Rev.0.pdf", ["Layout Rev 0 PIT-101"])
+            _make_pdf(proj_dir / "EMISSAO-B" / "&PR-J-ZC 8003_Rev.1.pdf", ["Layout Rev 1 PIT-101 FIT-202"])
             db_path = proj_dir / ".proj-index.sqlite"
             index_project(str(proj_dir), str(db_path), workers=1)
 
@@ -2423,9 +2423,9 @@ class TestDiffRev(unittest.TestCase):
                     {
                         "drawings": [
                             {
-                                "key": f"&CR-J-ZC {8000 + i}",
-                                "doc_code": f"&CR-J-ZC {8000 + i}",
-                                "rel_path": f"EMISSAO-B/&CR-J-ZC {8000 + i}_Rev.0.pdf",
+                                "key": f"&PR-J-ZC {8000 + i}",
+                                "doc_code": f"&PR-J-ZC {8000 + i}",
+                                "rel_path": f"EMISSAO-B/&PR-J-ZC {8000 + i}_Rev.0.pdf",
                                 "rev": "0",
                                 "pages": 1,
                                 "sha256": f"{i:016x}",
@@ -2433,7 +2433,7 @@ class TestDiffRev(unittest.TestCase):
                             for i in range(60)
                         ],
                         "tags": [
-                            {"tag": f"PIT-{1000 + i}", "kind": "inst_tag", "docs": [f"&CR-J-ZC {8000 + (i % 60)}"]}
+                            {"tag": f"PIT-{1000 + i}", "kind": "inst_tag", "docs": [f"&PR-J-ZC {8000 + (i % 60)}"]}
                             for i in range(180)
                         ],
                         "bom": [

@@ -241,13 +241,14 @@ def read_rar_entry_bounded(
     tool: Tuple[str, str],
     *,
     max_bytes: int = MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES,
+    expected_size: Optional[int] = None,
     timeout_sec: int = 60,
 ) -> bytes:
     """Stream a single RAR entry to memory via 7z/unrar stdout enforcing a hard byte cap."""
     kind, exe = tool
     clean_path = rar_path[4:] if rar_path.startswith("\\\\?\\") else rar_path
     cmd = (
-        [exe, "e", "-so", clean_path, raw_name]
+        [exe, "e", "-so", "-sccUTF-8", clean_path, raw_name]
         if kind == "7z"
         else [exe, "p", "-inul", clean_path, raw_name]
     )
@@ -268,13 +269,18 @@ def read_rar_entry_bounded(
         proc.wait(timeout=timeout_sec)
         if proc.returncode != 0:
             err = (proc.stderr.read() if proc.stderr else b"").decode("utf-8", errors="replace").strip()
-            raise RuntimeError(f"{kind} extract failed (rc={proc.returncode}): {err}")
+            raise RuntimeError(f"{kind} extract failed (rc={proc.returncode}) for {raw_name!r}: {err}")
     finally:
         if proc.stdout:
             proc.stdout.close()
         if proc.stderr:
             proc.stderr.close()
-    return b"".join(chunks)
+    raw_bytes = b"".join(chunks)
+    if expected_size is not None and expected_size > 0 and len(raw_bytes) == 0:
+        raise RuntimeError(
+            f"rar_empty_extract: {raw_name!r} declared {expected_size} bytes but extracted 0 bytes"
+        )
+    return raw_bytes
 
 
 def inspect_rar_transmittal(
@@ -297,13 +303,13 @@ def inspect_rar_transmittal(
     accepted: List[Dict[str, object]] = []
     rejected: List[Dict[str, str]] = []
 
+    clean_path = rar_path[4:] if rar_path.startswith("\\\\?\\") else rar_path
     if list_fn is not None:
         raw_entries = list_fn(rar_path, active_tool)
     else:
         kind, exe = active_tool
-        clean_path = rar_path[4:] if rar_path.startswith("\\\\?\\") else rar_path
         if kind == "7z":
-            proc = subprocess.run([exe, "l", "-slt", clean_path], capture_output=True, timeout=60)
+            proc = subprocess.run([exe, "l", "-slt", "-sccUTF-8", clean_path], capture_output=True, timeout=60)
             if proc.returncode != 0:
                 raise RuntimeError(proc.stderr.decode("utf-8", errors="replace").strip() or "7z list failed")
             raw_entries = _parse_7z_slt_output(proc.stdout.decode("utf-8", errors="replace"))
@@ -353,14 +359,31 @@ def inspect_rar_transmittal(
             )
             continue
 
+        archive_label = os.path.basename(clean_path) or clean_path
+        vpath = f"{archive_label}!/{inner_norm}"
         try:
             raw_bytes = (
                 read_fn(rar_path, raw_name, active_tool, max_entry_bytes)
                 if read_fn is not None
-                else read_rar_entry_bounded(rar_path, raw_name, active_tool, max_bytes=max_entry_bytes)
+                else read_rar_entry_bounded(
+                    rar_path,
+                    raw_name,
+                    active_tool,
+                    max_bytes=max_entry_bytes,
+                    expected_size=declared_size,
+                )
             )
+            if declared_size > 0 and len(raw_bytes) == 0:
+                raise RuntimeError(
+                    f"rar_empty_extract: {vpath} declared {declared_size} bytes but extracted 0 bytes"
+                )
         except Exception as exc:
-            rejected.append({"entry": inner_norm, "reason": str(exc)})
+            msg = str(exc)
+            if msg.startswith("rar_empty_extract:"):
+                msg = f"rar_empty_extract: {vpath} declared {declared_size} bytes but extracted 0 bytes"
+            elif vpath not in msg:
+                msg = f"{msg} ({vpath})"
+            rejected.append({"entry": inner_norm, "reason": msg})
             continue
 
         total_uncompressed += len(raw_bytes)

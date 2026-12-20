@@ -269,6 +269,14 @@ def index_project(
                     zip_security_skipped.append(
                         {"archive": rar_rel_fwd, "entry": rej["entry"], "reason": rej["reason"]}
                     )
+                    if any(tok in str(rej.get("reason", "")) for tok in ("rar_empty_extract:", "7z extract failed", "unrar extract failed")):
+                        errors.append(
+                            {
+                                "sha256": "",
+                                "path": f"{rar_rel_fwd}!/{rej['entry']}",
+                                "error": rej["reason"],
+                            }
+                        )
                 for ritem in accepted:
                     inner = str(ritem["inner_path"])
                     vrel = f"{rar_rel_fwd}!/{inner}"

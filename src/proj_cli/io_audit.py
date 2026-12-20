@@ -118,7 +118,7 @@ _ADDR_HEADER_TOKENS = {
     "MODBUS_ADDR",
     "MODBUS ADDRESS",
 }
-_DIR_HEADER_TOKENS = {
+_EXPLICIT_DIR_HEADER_TOKENS = {
     "DIR",
     "DIRECTION",
     "DIRECAO",
@@ -130,17 +130,75 @@ _DIR_HEADER_TOKENS = {
     "SIGNAL TYPE",
     "TIPO_SINAL",
     "TIPO SINAL",
+}
+_AMBIGUOUS_TYPE_HEADER_TOKENS = {
     "TYPE",
     "TIPO",
     "KIND",
 }
+_DIR_HEADER_TOKENS = _EXPLICIT_DIR_HEADER_TOKENS | _AMBIGUOUS_TYPE_HEADER_TOKENS
 _DATATYPE_HEADER_TOKENS = {
     "DATATYPE",
     "DATA TYPE",
     "DATA_TYPE",
     "TIPO_DADO",
     "TIPO DADO",
+    "TIPO DE DADO",
+    "TIPO_DE_DADO",
+    "PLC_TYPE",
+    "PLC TYPE",
 }
+
+_PLC_ELEMENTARY_TYPES = {
+    "BOOL",
+    "BYTE",
+    "WORD",
+    "DWORD",
+    "LWORD",
+    "SINT",
+    "USINT",
+    "INT",
+    "UINT",
+    "DINT",
+    "UDINT",
+    "LINT",
+    "ULINT",
+    "REAL",
+    "LREAL",
+    "STRING",
+    "WSTRING",
+    "CHAR",
+    "WCHAR",
+    "TIME",
+    "LTIME",
+    "DATE",
+    "TOD",
+    "LTOD",
+    "DT",
+    "LDT",
+    "S5TIME",
+    "TIME_OF_DAY",
+    "DATE_AND_TIME",
+    "TIMER",
+    "COUNTER",
+    "POINTER",
+    "ANY",
+    "VARIANT",
+    "STRUCT",
+    "ARRAY",
+    "HW_IO",
+    "HW_ANY",
+    "OB_ANY",
+    "DB_ANY",
+}
+_PLC_ARRAY_OR_LEN_RE = re.compile(
+    r"^(?:(?:W?STRING|BOOL|BYTE|D?L?WORD|U?[SD]?L?INT|L?REAL)\[\d+\]|ARRAY\[.*\](?:\s+OF\s+.+)?)$",
+    re.IGNORECASE,
+)
+_PLC_UDT_RE = re.compile(
+    r"^(?:UDT(?:[_A-Z0-9-]*)?|(?:ST|TYP|TYPE|FB|FC|DB)_[A-Z0-9_]+|[A-Z0-9_]*_UDT)$",
+    re.IGNORECASE,
+)
 
 _SKIP_TAG_VALUES = {
     "-",
@@ -174,7 +232,50 @@ def _norm_direction(raw: str) -> str:
     if not raw:
         return ""
     s = re.sub(r"\s+", " ", raw.strip()).upper()
-    return _DIR_ALIASES.get(s, "")
+    norm = _DIR_ALIASES.get(s, "")
+    return norm if norm in VALID_DIRECTIONS else ""
+
+
+def _classify_plc_datatype(raw: str) -> str:
+    """Return normalized PLC data type (BOOL/INT/DINT/REAL/WORD/UDT/...) or ''."""
+    s = re.sub(r"\s+", " ", (raw or "").strip()).upper()
+    if not s or s in _SKIP_TAG_VALUES or _norm_direction(s):
+        return ""
+    if s in _PLC_ELEMENTARY_TYPES or _PLC_ARRAY_OR_LEN_RE.match(s) or _PLC_UDT_RE.match(s) or "UDT" in s:
+        return s
+    return ""
+
+
+def _detect_io_table_columns(cells: Sequence[str]) -> Tuple[Dict[str, int], bool]:
+    """Detect structured I/O column indices, prioritizing explicit direction headers over Type/Tipo."""
+    detected: Dict[str, int] = {}
+    ambiguous_type_cols: List[int] = []
+    for idx, cell in enumerate(cells):
+        clean = re.sub(r"\s+", " ", (cell or "").strip()).upper()
+        if not clean:
+            continue
+        if clean in _TAG_HEADER_TOKENS and "tag" not in detected:
+            detected["tag"] = idx
+        elif clean in _ADDR_HEADER_TOKENS and "address" not in detected:
+            detected["address"] = idx
+        elif clean in _EXPLICIT_DIR_HEADER_TOKENS and "direction" not in detected:
+            detected["direction"] = idx
+        elif clean in _DATATYPE_HEADER_TOKENS and "dataType" not in detected:
+            detected["dataType"] = idx
+        elif clean in _AMBIGUOUS_TYPE_HEADER_TOKENS:
+            ambiguous_type_cols.append(idx)
+
+    dir_is_ambiguous = False
+    if ambiguous_type_cols:
+        if "direction" not in detected:
+            detected["direction"] = ambiguous_type_cols[0]
+            dir_is_ambiguous = True
+            if "dataType" not in detected and len(ambiguous_type_cols) > 1:
+                detected["dataType"] = ambiguous_type_cols[1]
+        elif "dataType" not in detected:
+            detected["dataType"] = ambiguous_type_cols[0]
+
+    return detected, dir_is_ambiguous
 
 
 def _classify_header_cell(cell: str) -> Optional[str]:
@@ -330,6 +431,8 @@ def _collect_doc_signals(
         structured: bool,
         address: str = "",
         direction: str = "",
+        data_type: str = "",
+        dir_note: Optional[Dict[str, str]] = None,
     ) -> None:
         t = _resolve_canonical(tag)
         if not t:
@@ -341,6 +444,8 @@ def _collect_doc_signals(
                 "structured": False,
                 "addresses": [],
                 "directions": [],
+                "dataTypes": [],
+                "dirNotes": [],
                 "sources": [],
                 "primarySource": source,
             },
@@ -351,6 +456,10 @@ def _collect_doc_signals(
             entry["addresses"].append(address)
         if direction and direction not in entry["directions"]:
             entry["directions"].append(direction)
+        if data_type and data_type not in entry["dataTypes"]:
+            entry["dataTypes"].append(data_type)
+        if dir_note and dir_note not in entry["dirNotes"]:
+            entry["dirNotes"].append(dir_note)
         if source and source not in entry["sources"]:
             entry["sources"].append(source)
 
@@ -405,18 +514,16 @@ def _collect_doc_signals(
             rows.sort(key=lambda x: x[0])
             col_map: Dict[str, int] = {}
             is_io_table = False
+            dir_col_is_ambiguous = False
 
             for _rnum, loc, txt in rows:
                 cells = [c.strip() for c in txt.split(" | ")]
-                detected: Dict[str, int] = {}
-                for idx, cell in enumerate(cells):
-                    role = _classify_header_cell(cell)
-                    if role and role not in detected:
-                        detected[role] = idx
+                detected, cand_ambiguous = _detect_io_table_columns(cells)
 
                 if "tag" in detected and ("address" in detected or "direction" in detected):
                     col_map = detected
                     is_io_table = True
+                    dir_col_is_ambiguous = cand_ambiguous
                     continue
 
                 src = f"{rel}!{loc}"
@@ -428,20 +535,62 @@ def _collect_doc_signals(
                             norm_t = _norm_tag(raw_tag)
                             addr_val = ""
                             dir_val = ""
+                            dtype_val = ""
+                            dir_note: Optional[Dict[str, str]] = None
                             if "address" in col_map and col_map["address"] < len(cells):
                                 cand_addr = cells[col_map["address"]].strip()
                                 if cand_addr and cand_addr not in _SKIP_TAG_VALUES:
                                     addr_val = _norm_address(cand_addr)
+                            if "dataType" in col_map and col_map["dataType"] < len(cells):
+                                cand_dt = cells[col_map["dataType"]].strip()
+                                if cand_dt and cand_dt not in _SKIP_TAG_VALUES:
+                                    dtype_val = cand_dt.upper()
                             if "direction" in col_map and col_map["direction"] < len(cells):
                                 cand_dir = cells[col_map["direction"]].strip()
-                                if cand_dir and cand_dir not in _SKIP_TAG_VALUES:
-                                    dir_val = _norm_direction(cand_dir) or cand_dir.upper()
+                                if not cand_dir or cand_dir.upper() in _SKIP_TAG_VALUES:
+                                    dir_note = {
+                                        "source": src,
+                                        "reason": "direction_missing",
+                                        "rawValue": cand_dir,
+                                        "dataType": dtype_val,
+                                    }
+                                else:
+                                    norm_d = _norm_direction(cand_dir)
+                                    if norm_d:
+                                        dir_val = norm_d
+                                    else:
+                                        inferred_dt = _classify_plc_datatype(cand_dir)
+                                        if inferred_dt:
+                                            if not dtype_val:
+                                                dtype_val = inferred_dt
+                                            note_reason = (
+                                                "plc_datatype_in_type_column"
+                                                if dir_col_is_ambiguous
+                                                else "plc_datatype_in_direction_column"
+                                            )
+                                        else:
+                                            note_reason = "unrecognized_direction"
+                                        dir_note = {
+                                            "source": src,
+                                            "reason": note_reason,
+                                            "rawValue": cand_dir,
+                                            "dataType": dtype_val,
+                                        }
+                            else:
+                                dir_note = {
+                                    "source": src,
+                                    "reason": "direction_column_missing",
+                                    "rawValue": "",
+                                    "dataType": dtype_val,
+                                }
                             _record(
                                 norm_t,
                                 source=src,
                                 structured=True,
                                 address=addr_val,
                                 direction=dir_val,
+                                data_type=dtype_val,
+                                dir_note=dir_note,
                             )
                             continue
 
@@ -518,6 +667,13 @@ def _split_source_parts(source: str, path_to_rev: Dict[str, str]) -> Tuple[str, 
     return sf, loc, path_to_rev.get(sf, "")
 
 
+def _extract_row_line(source_location: str) -> Optional[int]:
+    if not source_location:
+        return None
+    m = re.search(r"R(\d+)$", source_location)
+    return int(m.group(1)) if m else None
+
+
 def audit_io_manifest(
     conn: sqlite3.Connection,
     manifest_path: str,
@@ -568,7 +724,12 @@ def audit_io_manifest(
 
     conflicts: List[Dict[str, Any]] = []
     missing_evidence: List[Dict[str, Any]] = []
+    direction_missing_or_ambiguous: List[Dict[str, Any]] = []
     matched_count = 0
+    addr_eval_count = 0
+    addr_validated_count = 0
+    dir_eval_count = 0
+    dir_validated_count = 0
     class_totals: Dict[str, int] = {}
     class_matched: Dict[str, int] = {}
 
@@ -577,6 +738,11 @@ def audit_io_manifest(
         ms = manifest_by_tag[tag]
         cls = ms["direction"] or "UNKNOWN"
         class_totals[cls] = class_totals.get(cls, 0) + 1
+        if ms["address"]:
+            addr_eval_count += 1
+        if ms["direction"]:
+            dir_eval_count += 1
+
         ds = doc_signals.get(tag)
         if ds is None:
             missing_evidence.append(
@@ -621,27 +787,80 @@ def audit_io_manifest(
                         "message": f"Address mismatch for '{tag}': manifest '{ms['address']}' vs docs '{actual_addr}'.",
                     }
                 )
+            else:
+                addr_validated_count += 1
 
-        if ms["direction"] and ds["directions"]:
-            doc_dirs = sorted(ds["directions"])
-            mismatched_dirs = [d for d in doc_dirs if d != ms["direction"]]
-            if mismatched_dirs:
-                actual_dir = mismatched_dirs[0]
-                conflicts.append(
-                    {
-                        "code": "DIRECTION_MISMATCH",
-                        "severity": "error",
-                        "tag": tag,
-                        "direction": cls,
-                        "expected": ms["direction"],
-                        "actual": actual_dir,
-                        "source": src,
-                        "sourceFile": sfile,
-                        "sourceLocation": sloc,
-                        "rev": srev,
-                        "message": f"Direction mismatch for '{tag}': manifest '{ms['direction']}' vs docs '{actual_dir}'.",
-                    }
-                )
+        if ms["direction"]:
+            if ds["directions"]:
+                doc_dirs = sorted(ds["directions"])
+                mismatched_dirs = [d for d in doc_dirs if d != ms["direction"]]
+                if mismatched_dirs:
+                    actual_dir = mismatched_dirs[0]
+                    conflicts.append(
+                        {
+                            "code": "DIRECTION_MISMATCH",
+                            "severity": "error",
+                            "tag": tag,
+                            "direction": cls,
+                            "expected": ms["direction"],
+                            "actual": actual_dir,
+                            "source": src,
+                            "sourceFile": sfile,
+                            "sourceLocation": sloc,
+                            "rev": srev,
+                            "message": f"Direction mismatch for '{tag}': manifest '{ms['direction']}' vs docs '{actual_dir}'.",
+                        }
+                    )
+                else:
+                    dir_validated_count += 1
+            else:
+                notes = ds.get("dirNotes") or []
+                if notes:
+                    for note in notes:
+                        nsrc = note.get("source") or src
+                        nfile, nloc, nrev = _split_source_parts(nsrc, path_to_rev)
+                        nline = _extract_row_line(nloc)
+                        nraw = note.get("rawValue") or ""
+                        ndt = note.get("dataType") or (ds["dataTypes"][0] if ds.get("dataTypes") else "")
+                        nreason = note.get("reason") or "direction_missing"
+                        direction_missing_or_ambiguous.append(
+                            {
+                                "code": "DIRECTION_MISSING_OR_AMBIGUOUS",
+                                "severity": "info",
+                                "tag": tag,
+                                "expectedDirection": ms["direction"],
+                                "actual": nraw,
+                                "dataType": ndt,
+                                "reason": nreason,
+                                "source": nsrc,
+                                "sourceFile": nfile,
+                                "sourceLocation": nloc,
+                                "line": nline,
+                                "rev": nrev,
+                                "message": (
+                                    f"Direction missing or ambiguous for '{tag}' at {nsrc} "
+                                    f"(reason={nreason}, raw={nraw!r}, dataType={ndt or 'none'})."
+                                ),
+                            }
+                        )
+                else:
+                    direction_missing_or_ambiguous.append(
+                        {
+                            "code": "DIRECTION_MISSING_OR_AMBIGUOUS",
+                            "severity": "info",
+                            "tag": tag,
+                            "expectedDirection": ms["direction"],
+                            "actual": "",
+                            "dataType": ds["dataTypes"][0] if ds.get("dataTypes") else "",
+                            "reason": "direction_missing",
+                            "source": src,
+                            "sourceFile": sfile,
+                            "sourceLocation": sloc,
+                            "line": _extract_row_line(sloc),
+                            "rev": srev,
+                            "message": f"Direction missing for '{tag}' at {src}; not counted as conflict or validated.",
+                        }
+                    )
 
     # 2. Check structured doc signals absent from manifest (MISSING_IN_PLC)
     for tag in sorted(doc_signals.keys()):
@@ -674,6 +893,9 @@ def audit_io_manifest(
 
     conflicts.sort(key=lambda it: (it["code"], it["tag"], it.get("source", ""), it.get("actual", "")))
     missing_evidence.sort(key=lambda it: (it["code"], it["tag"], it.get("source", ""), it.get("actual", "")))
+    direction_missing_or_ambiguous.sort(
+        key=lambda it: (it["tag"], it.get("source", ""), it.get("reason", ""), it.get("actual", ""))
+    )
     issues = sorted(
         conflicts + missing_evidence,
         key=lambda it: (it["code"], it["tag"], it.get("source", ""), it.get("actual", "")),
@@ -692,7 +914,10 @@ def audit_io_manifest(
             "matched": mat,
             "coveragePct": round((mat * 100.0 / tot), 1) if tot > 0 else 100.0,
         }
-    overall_pct = round((matched_count * 100.0 / len(manifest_by_tag)), 1) if manifest_by_tag else 100.0
+    total_eval = len(manifest_by_tag)
+    overall_pct = round((matched_count * 100.0 / total_eval), 1) if total_eval > 0 else 100.0
+    addr_pct = round((addr_validated_count * 100.0 / addr_eval_count), 1) if addr_eval_count > 0 else 100.0
+    dir_pct = round((dir_validated_count * 100.0 / dir_eval_count), 1) if dir_eval_count > 0 else 100.0
 
     return {
         "schema": SCHEMA_NAME,
@@ -704,23 +929,40 @@ def audit_io_manifest(
         "coverage": {
             "overallPct": overall_pct,
             "matched": matched_count,
-            "evaluatedSignals": len(manifest_by_tag),
+            "evaluatedSignals": total_eval,
+            "tagMatched": {
+                "count": matched_count,
+                "evaluated": total_eval,
+                "pct": overall_pct,
+            },
+            "addressValidated": {
+                "count": addr_validated_count,
+                "evaluated": addr_eval_count,
+                "pct": addr_pct,
+            },
+            "directionValidated": {
+                "count": dir_validated_count,
+                "evaluated": dir_eval_count,
+                "pct": dir_pct,
+            },
             "byClass": cov_by_class,
         },
         "summary": {
             "manifestSignalsTotal": len(all_signals),
-            "manifestSignals": len(manifest_by_tag),
+            "manifestSignals": total_eval,
             "excludedByClass": dict(sorted(excluded_by_class.items())),
             "docSignalsStructured": sum(1 for d in doc_signals.values() if d["structured"]),
             "filesScanned": files_scanned,
             "matched": matched_count,
             "conflictCount": len(conflicts),
             "missingEvidenceCount": len(missing_evidence),
+            "directionMissingOrAmbiguousCount": len(direction_missing_or_ambiguous),
             "issueCount": len(issues),
             "byCode": dict(sorted(counts_by_code.items())),
         },
         "conflicts": conflicts,
         "missingEvidence": missing_evidence,
+        "directionMissingOrAmbiguous": direction_missing_or_ambiguous,
         "issues": issues,
     }
 
@@ -751,13 +993,14 @@ def cap_io_audit_payload_for_inline(
     all_issues: Sequence[Dict[str, Any]] = data.get("issues") or []
     all_conflicts: Sequence[Dict[str, Any]] = data.get("conflicts") or []
     all_missing: Sequence[Dict[str, Any]] = data.get("missingEvidence") or []
+    all_dir_amb: Sequence[Dict[str, Any]] = data.get("directionMissingOrAmbiguous") or []
 
     def _build_trimmed(n: int) -> Dict[str, Any]:
         trimmed = dict(data)
         trimmed["truncated"] = True
         trimmed["totalBytes"] = len(raw_bytes)
         trimmed["limitBytes"] = max_bytes
-        trimmed["shownIssues"] = n
+        trimmed["shownIssues"] = min(len(all_issues), n)
         trimmed["spillPath"] = strip_long_path(spill_file)
         trimmed["issues"] = list(all_issues[:n])
         # Keep proportional preview of conflicts first, then missingEvidence
@@ -765,9 +1008,10 @@ def cap_io_audit_payload_for_inline(
         m_keep = max(0, n - c_keep)
         trimmed["conflicts"] = list(all_conflicts[:c_keep])
         trimmed["missingEvidence"] = list(all_missing[:m_keep])
+        trimmed["directionMissingOrAmbiguous"] = list(all_dir_amb[:n])
         return {"ok": True, "verb": verb, "data": trimmed}
 
-    lo, hi = 0, len(all_issues)
+    lo, hi = 0, max(len(all_issues), len(all_dir_amb))
     best = _build_trimmed(0)
     while lo <= hi:
         mid = (lo + hi) // 2

@@ -68,11 +68,12 @@ setlocal
 set "HERE=%~dp0"
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
-if exist "%HERE%python\python.exe" (
-  "%HERE%python\python.exe" -I -X utf8 "%HERE%proj.py" %*
-  exit /b %ERRORLEVEL%
-)
+if exist "%HERE%python\python.exe" goto :use_embed
 python -X utf8 "%HERE%proj.py" %*
+exit /b %ERRORLEVEL%
+
+:use_embed
+"%HERE%python\python.exe" -I -X utf8 "%HERE%proj.py" %*
 exit /b %ERRORLEVEL%
 '@
 Set-Content -Path (Join-Path $stageDir 'proj.cmd') -Value $shim -Encoding Ascii

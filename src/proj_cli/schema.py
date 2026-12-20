@@ -211,7 +211,7 @@ _VERB_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "--strict": "Exit non-zero when any issue exists.",
             "--out": "Write full JSON audit report to file.",
         },
-        "outputKeys": ["schema", "manifest", "classes", "passed", "strict", "coverage", "summary", "conflicts", "missingEvidence", "issues"],
+        "outputKeys": ["schema", "manifest", "classes", "passed", "strict", "coverage", "summary", "conflicts", "missingEvidence", "directionMissingOrAmbiguous", "issues"],
     },
     "help": {
         "verb": "help",

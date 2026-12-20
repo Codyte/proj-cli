@@ -3036,5 +3036,398 @@ class TestFeedbackA3A4(unittest.TestCase):
         self.assertTrue(any("rar_bomb_entry_size" in r for r in reasons))
 
 
+class TestFeedbackA1A2A3(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows cmd.exe shim test")
+    def test_a1_proj_cmd_preserves_strict_exit_code_windows(self) -> None:
+        import shutil
+        import subprocess
+
+        pwsh = shutil.which("pwsh") or shutil.which("powershell")
+        if not pwsh:
+            self.skipTest("pwsh/powershell not available")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "dist"
+            pack = subprocess.run(
+                [
+                    pwsh,
+                    "-NoProfile",
+                    "-File",
+                    str(ROOT / "scripts" / "pack-standalone.ps1"),
+                    "-OutDir",
+                    str(out_dir),
+                    "-Version",
+                    "0.2.1-test",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(pack.returncode, 0, msg=pack.stdout + pack.stderr)
+
+            stage = out_dir / "stage"
+            shim = stage / "proj.cmd"
+            shim_txt = shim.read_text(encoding="ascii")
+            self.assertIn("goto :use_embed", shim_txt)
+            self.assertNotIn("exit /b %ERRORLEVEL%\n)", shim_txt.replace("\r\n", "\n"))
+
+            proj_dir = root / "amostra"
+            proj_dir.mkdir(parents=True, exist_ok=True)
+            (proj_dir / "approved.csv").write_text(
+                "Tag,Address,Direction,Data Type\nDOC_AI,%IW10,AI,INT\n",
+                encoding="utf-8",
+            )
+            (proj_dir / "direcao-divergente.csv").write_text(
+                "Tag,Address,Direction\nDOC_AI,%IW12,AO\n",
+                encoding="utf-8",
+            )
+            manifest = root / "manifest.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schema": "io-manifest/v1",
+                        "source": {"cli": "test"},
+                        "signals": [{"tag": "PLC_AI", "address": "%IW10", "direction": "AI", "dataType": "Int"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            aliases = root / "aliases.json"
+            aliases.write_text(json.dumps({"DOC_AI": "PLC_AI"}), encoding="utf-8")
+            db_path = root / "amostra.sqlite"
+            index_project(str(proj_dir), str(db_path), workers=1)
+
+            env = dict(os.environ)
+            env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+
+            def _run_shim(extra_args: List[str]) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["cmd.exe", "/d", "/c", str(shim), *extra_args],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=env,
+                )
+
+            base_args = [
+                "io-audit",
+                "--manifest",
+                str(manifest),
+                "--db",
+                str(db_path),
+                "--aliases",
+                str(aliases),
+                "--classes",
+                "AI",
+                "--strict",
+            ]
+
+            # 1. Fallback `python` branch: clean (0) & conflict (1) for inline + --out
+            p_clean = _run_shim(base_args + ["--sources", "approved.csv"])
+            self.assertEqual(p_clean.returncode, 0, msg=p_clean.stdout + p_clean.stderr)
+            self.assertTrue(json.loads(p_clean.stdout)["data"]["passed"])
+
+            out_clean = root / "clean.json"
+            p_clean_out = _run_shim(base_args + ["--sources", "approved.csv", "--out", str(out_clean)])
+            self.assertEqual(p_clean_out.returncode, 0, msg=p_clean_out.stdout + p_clean_out.stderr)
+            self.assertTrue(json.loads(out_clean.read_text(encoding="utf-8"))["data"]["passed"])
+
+            p_fail = _run_shim(base_args + ["--sources", "direcao-divergente.csv"])
+            self.assertEqual(p_fail.returncode, 1, msg=p_fail.stdout + p_fail.stderr)
+            self.assertFalse(json.loads(p_fail.stdout)["data"]["passed"])
+
+            out_fail = root / "fail.json"
+            p_fail_out = _run_shim(base_args + ["--sources", "direcao-divergente.csv", "--out", str(out_fail)])
+            self.assertEqual(p_fail_out.returncode, 1, msg=p_fail_out.stdout + p_fail_out.stderr)
+            self.assertFalse(json.loads(out_fail.read_text(encoding="utf-8"))["data"]["passed"])
+
+            # 2. `:use_embed` branch via junction to Python directory (isolated `-I` mode)
+            embed_dir = stage / "python"
+            mk = subprocess.run(
+                ["cmd.exe", "/d", "/c", "mklink", "/J", str(embed_dir), str(Path(sys.executable).parent)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(mk.returncode, 0, msg=mk.stdout + mk.stderr)
+            try:
+                p_emb_clean = _run_shim(base_args + ["--sources", "approved.csv"])
+                self.assertEqual(p_emb_clean.returncode, 0, msg=p_emb_clean.stdout + p_emb_clean.stderr)
+
+                p_emb_fail = _run_shim(base_args + ["--sources", "direcao-divergente.csv"])
+                self.assertEqual(p_emb_fail.returncode, 1, msg=p_emb_fail.stdout + p_emb_fail.stderr)
+
+                out_emb_fail = root / "embed_fail.json"
+                p_emb_out = _run_shim(base_args + ["--sources", "direcao-divergente.csv", "--out", str(out_emb_fail)])
+                self.assertEqual(p_emb_out.returncode, 1, msg=p_emb_out.stdout + p_emb_out.stderr)
+                self.assertEqual(json.loads(out_emb_fail.read_text(encoding="utf-8"))["data"]["summary"]["conflictCount"], 2)
+            finally:
+                if embed_dir.exists():
+                    os.rmdir(embed_dir)
+
+    def test_a2_appendix_three_csv_fixtures_and_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            amostra = root / "amostra"
+            amostra.mkdir(parents=True, exist_ok=True)
+            (amostra / "approved.csv").write_text(
+                "Tag,Address,Direction,Data Type\nDOC_AI,%IW10,AI,INT\n",
+                encoding="utf-8",
+            )
+            (amostra / "tipo-ambiguo.csv").write_text(
+                "Tag,Address,Type\nDOC_AI,%IW10,INT\n",
+                encoding="utf-8",
+            )
+            (amostra / "direcao-divergente.csv").write_text(
+                "Tag,Address,Direction\nDOC_AI,%IW12,AO\n",
+                encoding="utf-8",
+            )
+            manifest = root / "manifest.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schema": "io-manifest/v1",
+                        "source": {"cli": "test"},
+                        "devices": [{"id": "cpu", "name": "CPU de teste", "type": "plc", "vendor": "generic", "protocol": "local"}],
+                        "signals": [
+                            {
+                                "tag": "PLC_AI",
+                                "address": "%IW10",
+                                "direction": "AI",
+                                "dataType": "Int",
+                                "description": "",
+                                "device": "cpu",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            aliases = root / "aliases.json"
+            aliases.write_text(json.dumps({"DOC_AI": "PLC_AI"}), encoding="utf-8")
+
+            db_path = root / "amostra.sqlite"
+            index_project(str(amostra), str(db_path), workers=1)
+
+            common = [
+                "io-audit",
+                "--manifest",
+                str(manifest),
+                "--db",
+                str(db_path),
+                "--aliases",
+                str(aliases),
+                "--classes",
+                "AI",
+                "--strict",
+            ]
+
+            # 1) approved.csv -> 0 conflicts, 100% on tag/address/direction
+            rc_app, out_app = _run_cli(common + ["--sources", "approved.csv"])
+            self.assertEqual(rc_app, 0)
+            d_app = out_app["data"]
+            self.assertTrue(d_app["passed"])
+            self.assertEqual(d_app["conflicts"], [])
+            self.assertEqual(d_app["directionMissingOrAmbiguous"], [])
+            self.assertEqual(d_app["coverage"]["tagMatched"], {"count": 1, "evaluated": 1, "pct": 100.0})
+            self.assertEqual(d_app["coverage"]["addressValidated"], {"count": 1, "evaluated": 1, "pct": 100.0})
+            self.assertEqual(d_app["coverage"]["directionValidated"], {"count": 1, "evaluated": 1, "pct": 100.0})
+
+            # 2) tipo-ambiguo.csv -> Type=INT classified as dataType, NOT DIRECTION_MISMATCH, exit 0 under --strict
+            rc_amb, out_amb = _run_cli(common + ["--sources", "tipo-ambiguo.csv"])
+            self.assertEqual(rc_amb, 0)
+            d_amb = out_amb["data"]
+            self.assertTrue(d_amb["passed"])
+            self.assertEqual(d_amb["conflicts"], [])
+            self.assertEqual(d_amb["issues"], [])
+            self.assertEqual(d_amb["coverage"]["tagMatched"], {"count": 1, "evaluated": 1, "pct": 100.0})
+            self.assertEqual(d_amb["coverage"]["addressValidated"], {"count": 1, "evaluated": 1, "pct": 100.0})
+            self.assertEqual(d_amb["coverage"]["directionValidated"], {"count": 0, "evaluated": 1, "pct": 0.0})
+            amb_list = d_amb["directionMissingOrAmbiguous"]
+            self.assertEqual(len(amb_list), 1)
+            self.assertEqual(amb_list[0]["tag"], "PLC_AI")
+            self.assertEqual(amb_list[0]["actual"], "INT")
+            self.assertEqual(amb_list[0]["dataType"], "INT")
+            self.assertEqual(amb_list[0]["sourceFile"], "tipo-ambiguo.csv")
+            self.assertEqual(amb_list[0]["line"], 2)
+
+            # 3) direcao-divergente.csv -> ADDRESS_MISMATCH + DIRECTION_MISMATCH, exit 1 under --strict
+            rc_div, out_div = _run_cli(common + ["--sources", "direcao-divergente.csv"])
+            self.assertEqual(rc_div, 1)
+            d_div = out_div["data"]
+            self.assertFalse(d_div["passed"])
+            self.assertEqual(d_div["summary"]["byCode"], {"ADDRESS_MISMATCH": 1, "DIRECTION_MISMATCH": 1})
+            self.assertEqual(d_div["directionMissingOrAmbiguous"], [])
+            self.assertEqual(d_div["coverage"]["tagMatched"], {"count": 1, "evaluated": 1, "pct": 100.0})
+            self.assertEqual(d_div["coverage"]["addressValidated"], {"count": 0, "evaluated": 1, "pct": 0.0})
+            self.assertEqual(d_div["coverage"]["directionValidated"], {"count": 0, "evaluated": 1, "pct": 0.0})
+
+    def test_a2_plc_datatypes_classified_and_inline_cap_with_ambiguous_rows(self) -> None:
+        from proj_cli.io_audit import cap_io_audit_payload_for_inline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Test BOOL/INT/DINT/REAL/WORD/UDT in Type column + header with Type BEFORE Direction
+            (root / "types.csv").write_text(
+                "Tag,Address,Type\n"
+                "SIG_BOOL,%IX0.0,BOOL\n"
+                "SIG_INT,%IW2,INT\n"
+                "SIG_DINT,%ID4,DINT\n"
+                "SIG_REAL,%ID8,REAL\n"
+                "SIG_WORD,%QW10,WORD\n"
+                "SIG_UDT,%DB1.DBX0.0,UDT_Motor\n",
+                encoding="utf-8",
+            )
+            (root / "priority.csv").write_text(
+                "Tag,Address,Type,Direction\n"
+                "SIG_PRIO,%QX1.0,BOOL,DO\n",
+                encoding="utf-8",
+            )
+            manifest = root / "manifest.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schema": "io-manifest/v1",
+                        "signals": [
+                            {"tag": "SIG_BOOL", "address": "%IX0.0", "direction": "DI"},
+                            {"tag": "SIG_INT", "address": "%IW2", "direction": "AI"},
+                            {"tag": "SIG_DINT", "address": "%ID4", "direction": "AI"},
+                            {"tag": "SIG_REAL", "address": "%ID8", "direction": "AI"},
+                            {"tag": "SIG_WORD", "address": "%QW10", "direction": "AO"},
+                            {"tag": "SIG_UDT", "address": "%DB1.DBX0.0", "direction": "DI"},
+                            {"tag": "SIG_PRIO", "address": "%QX1.0", "direction": "DO"},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            db_path = root / "idx.sqlite"
+            index_project(str(root), str(db_path), workers=1)
+
+            rc, out = _run_cli(["io-audit", "--manifest", str(manifest), "--db", str(db_path), "--strict"])
+            self.assertEqual(rc, 0)
+            data = out["data"]
+            self.assertEqual(data["conflicts"], [])
+            self.assertEqual(data["coverage"]["tagMatched"], {"count": 7, "evaluated": 7, "pct": 100.0})
+            self.assertEqual(data["coverage"]["addressValidated"], {"count": 7, "evaluated": 7, "pct": 100.0})
+            self.assertEqual(data["coverage"]["directionValidated"], {"count": 1, "evaluated": 7, "pct": 14.3})
+            by_tag = {it["tag"]: it for it in data["directionMissingOrAmbiguous"]}
+            self.assertEqual(set(by_tag.keys()), {"SIG_BOOL", "SIG_INT", "SIG_DINT", "SIG_REAL", "SIG_WORD", "SIG_UDT"})
+            self.assertEqual(by_tag["SIG_UDT"]["dataType"], "UDT_MOTOR")
+            self.assertEqual(by_tag["SIG_DINT"]["dataType"], "DINT")
+
+            # Verify inline cap holds even when directionMissingOrAmbiguous has 300 rows and issues is empty
+            big_data = dict(data)
+            big_data["directionMissingOrAmbiguous"] = [
+                {
+                    "code": "DIRECTION_MISSING_OR_AMBIGUOUS",
+                    "tag": f"TAG_{i:04d}",
+                    "actual": "INT",
+                    "dataType": "INT",
+                    "source": f"doc_{i:04d}.csv!CSV!R{i + 2}",
+                }
+                for i in range(300)
+            ]
+            capped = cap_io_audit_payload_for_inline("io-audit", big_data, max_bytes=9500, project_dir=str(root))
+            raw = json.dumps(capped, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            self.assertLessEqual(len(raw), 9500)
+            self.assertTrue(capped["data"]["truncated"])
+
+    def test_a3_rar_7z_scc_utf8_and_empty_extract_guard(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from proj_cli.archive import inspect_rar_transmittal, read_rar_entry_bounded
+
+        pdf_tmp = None
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf_tmp = root / "sample.pdf"
+            _make_pdf(pdf_tmp, ["Desenho técnico PIT-404"])
+            valid_pdf_bytes = pdf_tmp.read_bytes()
+            pdf_tmp.unlink()
+
+            rar_file = root / "transmittal.rar"
+            rar_file.write_bytes(b"Rar!dummy")
+
+            slt_stdout = (
+                "\n"
+                "----------\n"
+                "Path = Documentação\\Desenho.pdf\n"
+                f"Size = {len(valid_pdf_bytes)}\n"
+                "Folder = -\n"
+                "Attributes = A\n"
+                "\n"
+            ).encode("utf-8")
+
+            seen_cmds: List[List[str]] = []
+
+            def fake_run(cmd, **kwargs):
+                seen_cmds.append(list(cmd))
+                res = MagicMock()
+                res.returncode = 0
+                res.stdout = slt_stdout
+                res.stderr = b""
+                return res
+
+            def fake_popen(cmd, **kwargs):
+                seen_cmds.append(list(cmd))
+                proc = MagicMock()
+                proc.returncode = 0
+                proc.stdout = io.BytesIO(valid_pdf_bytes)
+                proc.stderr = io.BytesIO(b"")
+                proc.wait.return_value = 0
+                return proc
+
+            with patch("proj_cli.archive.subprocess.run", side_effect=fake_run), patch(
+                "proj_cli.archive.subprocess.Popen", side_effect=fake_popen
+            ):
+                accepted, rejected = inspect_rar_transmittal(
+                    str(rar_file),
+                    tool=("7z", "7z.exe"),
+                )
+
+            self.assertEqual(rejected, [])
+            self.assertEqual(len(accepted), 1)
+            self.assertEqual(accepted[0]["inner_path"], "Documentação/Desenho.pdf")
+            self.assertEqual(accepted[0]["size"], len(valid_pdf_bytes))
+            self.assertIn("-sccUTF-8", seen_cmds[0])
+            self.assertIn("-sccUTF-8", seen_cmds[1])
+            self.assertIn("Documentação\\Desenho.pdf", seen_cmds[1])
+
+            # Empty extract guard in read_rar_entry_bounded when expected_size > 0
+            def fake_empty_popen(cmd, **kwargs):
+                proc = MagicMock()
+                proc.returncode = 0
+                proc.stdout = io.BytesIO(b"")
+                proc.stderr = io.BytesIO(b"")
+                proc.wait.return_value = 0
+                return proc
+
+            with patch("proj_cli.archive.subprocess.Popen", side_effect=fake_empty_popen):
+                with self.assertRaises(RuntimeError) as ctx:
+                    read_rar_entry_bounded(
+                        str(rar_file),
+                        "Documentação/Desenho.pdf",
+                        ("7z", "7z.exe"),
+                        expected_size=1531244,
+                    )
+            self.assertIn("rar_empty_extract", str(ctx.exception))
+            self.assertIn("Documentação/Desenho.pdf", str(ctx.exception))
+
+            # Full index_project surfaces exact virtual path error when RAR extraction yields 0 bytes
+            with patch("proj_cli.db.find_rar_tool", return_value=("7z", "7z.exe")), patch(
+                "proj_cli.archive.subprocess.run", side_effect=fake_run
+            ), patch("proj_cli.archive.subprocess.Popen", side_effect=fake_empty_popen):
+                stats = index_project(str(root), str(root / ".proj-index.sqlite"), workers=1)
+
+            self.assertTrue(any(e["path"] == "transmittal.rar!/Documentação/Desenho.pdf" for e in stats["errors"]))
+            self.assertTrue(any("rar_empty_extract" in e["error"] for e in stats["errors"]))
+            self.assertFalse(any("Cannot open empty stream" in e["error"] for e in stats["errors"]))
+            self.assertTrue(
+                any(
+                    r["entry"] == "Documentação/Desenho.pdf" and "transmittal.rar!/Documentação/Desenho.pdf" in r["reason"]
+                    for r in stats["zipSecurityDetails"]
+                )
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

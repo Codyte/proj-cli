@@ -6,8 +6,10 @@ import hashlib
 import os
 import posixpath
 import re
+import shutil
+import subprocess
 import zipfile
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from .paths import SUPPORTED_EXTS, long_path
 
@@ -167,5 +169,220 @@ def inspect_zip_transmittal(
                     "sha256": sha,
                 }
             )
+
+    return accepted, rejected
+
+
+def find_rar_tool() -> Optional[Tuple[str, str]]:
+    """Detect a local CLI capable of zero-extract RAR inspection/streaming (7z, 7za, or unrar)."""
+    for name in ("7z", "7za"):
+        found = shutil.which(name)
+        if found:
+            return ("7z", found)
+    if os.name == "nt":
+        for cand in (
+            r"C:\Program Files\7-Zip\7z.exe",
+            r"C:\Program Files (x86)\7-Zip\7z.exe",
+        ):
+            if os.path.isfile(cand):
+                return ("7z", cand)
+    unrar = shutil.which("unrar")
+    if unrar:
+        return ("unrar", unrar)
+    return None
+
+
+def _parse_7z_slt_output(text: str) -> List[Tuple[str, int, bool]]:
+    """Parse `7z l -slt` blocks into [(raw_path, uncompressed_size, is_dir), ...]."""
+    entries: List[Tuple[str, int, bool]] = []
+    in_list = False
+    cur_path: Optional[str] = None
+    cur_size = 0
+    cur_dir = False
+
+    def _flush() -> None:
+        nonlocal cur_path, cur_size, cur_dir
+        if cur_path:
+            entries.append((cur_path, cur_size, cur_dir))
+        cur_path = None
+        cur_size = 0
+        cur_dir = False
+
+    for line in text.splitlines():
+        s = line.strip()
+        if s == "----------":
+            in_list = True
+            continue
+        if not in_list:
+            continue
+        if not s:
+            _flush()
+            continue
+        if "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        key = k.strip().lower()
+        val = v.strip()
+        if key == "path":
+            cur_path = val
+        elif key == "size" and val.isdigit():
+            cur_size = int(val)
+        elif key == "folder":
+            cur_dir = val == "+"
+        elif key == "attributes" and val.upper().startswith("D"):
+            cur_dir = True
+    _flush()
+    return entries
+
+
+def read_rar_entry_bounded(
+    rar_path: str,
+    raw_name: str,
+    tool: Tuple[str, str],
+    *,
+    max_bytes: int = MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES,
+    timeout_sec: int = 60,
+) -> bytes:
+    """Stream a single RAR entry to memory via 7z/unrar stdout enforcing a hard byte cap."""
+    kind, exe = tool
+    clean_path = rar_path[4:] if rar_path.startswith("\\\\?\\") else rar_path
+    cmd = (
+        [exe, "e", "-so", clean_path, raw_name]
+        if kind == "7z"
+        else [exe, "p", "-inul", clean_path, raw_name]
+    )
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    chunks: List[bytes] = []
+    total = 0
+    try:
+        assert proc.stdout is not None
+        while True:
+            buf = proc.stdout.read(65536)
+            if not buf:
+                break
+            total += len(buf)
+            if total > max_bytes:
+                proc.kill()
+                raise ValueError(f"rar_bomb_stream_limit: {raw_name!r} exceeded {max_bytes} bytes")
+            chunks.append(buf)
+        proc.wait(timeout=timeout_sec)
+        if proc.returncode != 0:
+            err = (proc.stderr.read() if proc.stderr else b"").decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"{kind} extract failed (rc={proc.returncode}): {err}")
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
+        if proc.stderr:
+            proc.stderr.close()
+    return b"".join(chunks)
+
+
+def inspect_rar_transmittal(
+    rar_path: str,
+    *,
+    supported_exts: Optional[Set[str]] = None,
+    max_entries: int = MAX_ZIP_ENTRIES,
+    max_entry_bytes: int = MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES,
+    max_total_bytes: int = MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES,
+    tool: Optional[Tuple[str, str]] = None,
+    list_fn: Optional[Callable[[str, Tuple[str, str]], List[Tuple[str, int, bool]]]] = None,
+    read_fn: Optional[Callable[[str, str, Tuple[str, str], int], bytes]] = None,
+) -> Tuple[List[Dict[str, object]], List[Dict[str, str]]]:
+    """Inspect a .rar archive safely without extracting to disk (same guards as .zip)."""
+    active_tool = tool or find_rar_tool()
+    if active_tool is None:
+        raise FileNotFoundError("No RAR extractor (7z/7za/unrar) found on PATH")
+
+    exts = supported_exts if supported_exts is not None else SUPPORTED_EXTS
+    accepted: List[Dict[str, object]] = []
+    rejected: List[Dict[str, str]] = []
+
+    if list_fn is not None:
+        raw_entries = list_fn(rar_path, active_tool)
+    else:
+        kind, exe = active_tool
+        clean_path = rar_path[4:] if rar_path.startswith("\\\\?\\") else rar_path
+        if kind == "7z":
+            proc = subprocess.run([exe, "l", "-slt", clean_path], capture_output=True, timeout=60)
+            if proc.returncode != 0:
+                raise RuntimeError(proc.stderr.decode("utf-8", errors="replace").strip() or "7z list failed")
+            raw_entries = _parse_7z_slt_output(proc.stdout.decode("utf-8", errors="replace"))
+        else:
+            proc = subprocess.run([exe, "lb", clean_path], capture_output=True, timeout=60)
+            if proc.returncode != 0:
+                raise RuntimeError(proc.stderr.decode("utf-8", errors="replace").strip() or "unrar list failed")
+            raw_entries = [
+                (ln.strip(), 0, ln.strip().endswith(("/", "\\")))
+                for ln in proc.stdout.decode("utf-8", errors="replace").splitlines()
+                if ln.strip()
+            ]
+
+    if len(raw_entries) > max_entries:
+        rejected.append(
+            {
+                "entry": "<archive>",
+                "reason": f"rar_bomb_entry_count: {len(raw_entries)} > {max_entries}",
+            }
+        )
+        return accepted, rejected
+
+    total_uncompressed = 0
+    for raw_name, declared_size, is_dir in raw_entries:
+        if is_dir:
+            continue
+        try:
+            inner_norm = validate_zip_entry_name(raw_name)
+        except ValueError as exc:
+            rejected.append({"entry": raw_name, "reason": str(exc)})
+            continue
+
+        base = posixpath.basename(inner_norm)
+        if base.startswith("~$") or base.startswith("."):
+            continue
+
+        ext = os.path.splitext(base)[1].lower()
+        if ext not in exts:
+            continue
+
+        if declared_size > max_entry_bytes:
+            rejected.append(
+                {
+                    "entry": inner_norm,
+                    "reason": f"rar_bomb_entry_size: {declared_size} > {max_entry_bytes}",
+                }
+            )
+            continue
+
+        try:
+            raw_bytes = (
+                read_fn(rar_path, raw_name, active_tool, max_entry_bytes)
+                if read_fn is not None
+                else read_rar_entry_bounded(rar_path, raw_name, active_tool, max_bytes=max_entry_bytes)
+            )
+        except Exception as exc:
+            rejected.append({"entry": inner_norm, "reason": str(exc)})
+            continue
+
+        total_uncompressed += len(raw_bytes)
+        if total_uncompressed > max_total_bytes:
+            rejected.append(
+                {
+                    "entry": inner_norm,
+                    "reason": f"rar_bomb_total_size: {total_uncompressed} > {max_total_bytes}",
+                }
+            )
+            break
+
+        sha = hashlib.sha256(raw_bytes).hexdigest()
+        accepted.append(
+            {
+                "inner_path": inner_norm,
+                "rar_entry_name": raw_name,
+                "ext": ext,
+                "size": len(raw_bytes),
+                "sha256": sha,
+                "raw_bytes": raw_bytes,
+            }
+        )
 
     return accepted, rejected

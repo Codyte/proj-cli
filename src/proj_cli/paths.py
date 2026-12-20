@@ -14,7 +14,15 @@ DOC_CODE_RE = re.compile(r"(&[A-Z0-9]{2,4}-[A-Z]-[A-Z]{2}\s*\d+(?:\.\d+)?)", re.
 REV_RE = re.compile(r"(?:\((?:PT|EN|ES)\))?[_\s-]*(?:Rev\.?\s*)?(\d+(?:\.\d+)?)(?=\s*(?:-|\.|_|$))", re.IGNORECASE)
 EMISSAO_RE = re.compile(r"(EMISSAO-[A-Z]|Revisao[_\s-]?\d+|ISSUE[-_]?[A-Z]|REV(?:ISION)?[_\s-]?\d+)", re.IGNORECASE)
 
-SUPPORTED_EXTS = {".pdf", ".xlsx", ".xlsm", ".docx", ".dwg"}
+SUPPORTED_EXTS = {".pdf", ".xlsx", ".xlsm", ".docx", ".dwg", ".md", ".txt", ".csv"}
+_GENERIC_REV_RE = re.compile(
+    r"(?:^|[_\s\-\.])(?:rev(?:is[aã]o)?\.?|r|v)[_\s\-\.]*(\d+(?:\.\d+)?|[A-Z])(?=$|[_\s\-\.])",
+    re.IGNORECASE,
+)
+_GENERIC_REV_STRIP_RE = re.compile(
+    r"(?:[_\s\-\.]*(?:rev(?:is[aã]o)?\.?|r|v)[_\s\-\.]*(?:\d+(?:\.\d+)?|[A-Z]))+(?=$|[_\s\-\.])",
+    re.IGNORECASE,
+)
 DEFAULT_INLINE_LIMIT_BYTES = 9500
 
 
@@ -81,13 +89,18 @@ def parse_doc_metadata(rel_path: str) -> Dict[str, Any]:
             except ValueError:
                 rev_num = -1.0
     else:
-        m_rev2 = re.search(r"Rev\.?\s*(\d+(?:\.\d+)?)", stem, re.IGNORECASE)
+        m_rev2 = _GENERIC_REV_RE.search(stem)
         if m_rev2:
-            rev = m_rev2.group(1)
+            rev = m_rev2.group(1).upper()
             try:
                 rev_num = float(rev)
             except ValueError:
-                rev_num = -1.0
+                # Letter revision A..Z -> -0.5 + ordinal so B > A while numeric revisions stay comparable
+                rev_num = float(ord(rev[0]) - ord("A")) if len(rev) == 1 and rev.isalpha() else -1.0
+
+    # Normalized stem without revision suffix for generic multi-revision grouping when doc_code is absent
+    norm_stem = _GENERIC_REV_STRIP_RE.sub("", stem).strip(" _-.").upper()
+    doc_group: Optional[str] = doc_code if doc_code else (norm_stem if (norm_stem and rev is not None) else None)
 
     emissao: Optional[str] = None
     m_em = EMISSAO_RE.search(norm)
@@ -114,6 +127,7 @@ def parse_doc_metadata(rel_path: str) -> Dict[str, Any]:
 
     return {
         "doc_code": doc_code,
+        "doc_group": doc_group,
         "rev": rev,
         "rev_num": rev_num,
         "emissao": emissao,

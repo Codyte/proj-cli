@@ -263,10 +263,12 @@ def _collect_doc_signals(
     *,
     scope: Optional[str] = None,
     latest_only: bool = True,
-) -> Tuple[Dict[str, Dict[str, Any]], int]:
+    sources: Optional[Sequence[str]] = None,
+    explicit_aliases: Optional[Dict[str, str]] = None,
+) -> Tuple[Dict[str, Dict[str, Any]], int, Dict[str, str]]:
     """Extract structured and unstructured signal evidence from indexed SQLite docs.
 
-    Returns: (doc_signals_by_tag, files_scanned)
+    Returns: (doc_signals_by_tag, files_scanned, rel_path_to_rev)
     """
     where = ["1=1"]
     params: List[Any] = []
@@ -277,13 +279,47 @@ def _collect_doc_signals(
         params.append(f"%{scope.strip().lower()}%")
 
     file_rows = conn.execute(
-        f"SELECT rel_path, ext, sha256, doc_code FROM files WHERE {' AND '.join(where)} ORDER BY rel_path",
+        f"SELECT rel_path, ext, sha256, doc_code, rev FROM files WHERE {' AND '.join(where)} ORDER BY rel_path",
         params,
     ).fetchall()
 
+    source_filters = [s.strip().lower() for s in (sources or []) if s and s.strip()]
+    if source_filters:
+        file_rows = [
+            r
+            for r in file_rows
+            if any(
+                sf in r["rel_path"].replace("\\", "/").lower()
+                or (r["doc_code"] and sf in str(r["doc_code"]).lower())
+                for sf in source_filters
+            )
+        ]
+
     sha_to_path: Dict[str, str] = {}
+    path_to_rev: Dict[str, str] = {}
     for r in file_rows:
-        sha_to_path.setdefault(r["sha256"], r["rel_path"].replace("\\", "/"))
+        pnorm = r["rel_path"].replace("\\", "/")
+        sha_to_path.setdefault(r["sha256"], pnorm)
+        path_to_rev[pnorm] = str(r["rev"] or "")
+
+    alias_lookup: Dict[str, str] = {}
+    for k, v in (explicit_aliases or {}).items():
+        nk = _norm_tag(k)
+        nv = _norm_tag(v)
+        if nk and nv:
+            alias_lookup[nk] = nv
+            alias_lookup[_tag_alias_key(nk)] = nv
+
+    def _resolve_canonical(tag: str) -> str:
+        t = _norm_tag(tag)
+        if t in alias_lookup:
+            return alias_lookup[t]
+        ak = _tag_alias_key(t)
+        if ak in alias_lookup:
+            return alias_lookup[ak]
+        if t in manifest_tags:
+            return t
+        return manifest_alias_map.get(ak, t)
 
     doc_signals: Dict[str, Dict[str, Any]] = {}
 
@@ -295,7 +331,7 @@ def _collect_doc_signals(
         address: str = "",
         direction: str = "",
     ) -> None:
-        t = _norm_tag(tag)
+        t = _resolve_canonical(tag)
         if not t:
             return
         entry = doc_signals.setdefault(
@@ -319,7 +355,7 @@ def _collect_doc_signals(
             entry["sources"].append(source)
 
     if not sha_to_path:
-        return doc_signals, 0
+        return doc_signals, 0, path_to_rev
 
     shas = sorted(sha_to_path.keys())
     manifest_res = {
@@ -350,13 +386,13 @@ def _collect_doc_signals(
             batch,
         ).fetchall()
 
-        # Group xlsx_row by (sha256, sheet) for header-driven table parsing
+        # Group xlsx_row and csv_row by (sha256, sheet) for header-driven table parsing
         xlsx_groups: Dict[Tuple[str, str], List[Tuple[int, str, str]]] = {}
         unstructured_rows: List[sqlite3.Row] = []
         for ch in chunk_rows:
-            if ch["kind"] == "xlsx_row":
+            if ch["kind"] in ("xlsx_row", "csv_row"):
                 loc = ch["location"] or ""
-                sname = loc.split("!R", 1)[0] if "!R" in loc else "Sheet"
+                sname = loc.split("!R", 1)[0] if "!R" in loc else ("CSV" if ch["kind"] == "csv_row" else "Sheet")
                 xlsx_groups.setdefault((ch["sha256"], sname), []).append(
                     (int(ch["row_num"] or 0), loc, ch["text"] or "")
                 )
@@ -469,7 +505,17 @@ def _collect_doc_signals(
                             direction=found_dirs[0] if found_dirs else "",
                         )
 
-    return doc_signals, len(file_rows)
+    return doc_signals, len(file_rows), path_to_rev
+
+
+def _split_source_parts(source: str, path_to_rev: Dict[str, str]) -> Tuple[str, str, str]:
+    if not source:
+        return "", "", ""
+    if "!" in source:
+        sf, loc = source.split("!", 1)
+    else:
+        sf, loc = source, ""
+    return sf, loc, path_to_rev.get(sf, "")
 
 
 def audit_io_manifest(
@@ -478,10 +524,29 @@ def audit_io_manifest(
     *,
     scope: Optional[str] = None,
     latest_only: bool = True,
+    classes: Optional[Sequence[str]] = None,
+    include_mem: bool = False,
+    sources: Optional[Sequence[str]] = None,
+    aliases: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Cross-check indexed project docs against io-manifest/v1 and return deterministic audit JSON."""
     manifest = load_io_manifest(manifest_path)
-    signals = manifest["signals"]
+    all_signals = manifest["signals"]
+
+    allowed_classes: Optional[Set[str]] = None
+    if classes is not None:
+        allowed_classes = {c.strip().upper() for c in classes if c and c.strip()}
+    elif not include_mem:
+        allowed_classes = {"DI", "DO", "AI", "AO"}
+
+    excluded_by_class: Dict[str, int] = {}
+    signals: List[Dict[str, Any]] = []
+    for s in all_signals:
+        d = (s.get("direction") or "").upper()
+        if allowed_classes is not None and d and d not in allowed_classes:
+            excluded_by_class[d] = excluded_by_class.get(d, 0) + 1
+            continue
+        signals.append(s)
 
     manifest_by_tag: Dict[str, Dict[str, Any]] = {}
     manifest_alias_map: Dict[str, str] = {}
@@ -491,51 +556,68 @@ def audit_io_manifest(
         if akey and akey not in manifest_alias_map:
             manifest_alias_map[akey] = s["tag"]
 
-    doc_signals, files_scanned = _collect_doc_signals(
+    doc_signals, files_scanned, path_to_rev = _collect_doc_signals(
         conn,
         set(manifest_by_tag.keys()),
         manifest_alias_map,
         scope=scope,
         latest_only=latest_only,
+        sources=sources,
+        explicit_aliases=aliases,
     )
 
-    issues: List[Dict[str, Any]] = []
+    conflicts: List[Dict[str, Any]] = []
+    missing_evidence: List[Dict[str, Any]] = []
     matched_count = 0
+    class_totals: Dict[str, int] = {}
+    class_matched: Dict[str, int] = {}
 
-    # 1. Check every manifest signal against docs
+    # 1. Check every filtered manifest signal against docs
     for tag in sorted(manifest_by_tag.keys()):
         ms = manifest_by_tag[tag]
+        cls = ms["direction"] or "UNKNOWN"
+        class_totals[cls] = class_totals.get(cls, 0) + 1
         ds = doc_signals.get(tag)
         if ds is None:
-            issues.append(
+            missing_evidence.append(
                 {
                     "code": "MISSING_IN_DOCS",
                     "severity": "error",
                     "tag": tag,
+                    "direction": cls,
                     "expected": f"{ms['address']} ({ms['direction']})".strip(),
                     "actual": "",
                     "source": "",
+                    "sourceFile": "",
+                    "sourceLocation": "",
+                    "rev": "",
                     "message": f"Signal '{tag}' from manifest not found in indexed docs.",
                 }
             )
             continue
 
         matched_count += 1
+        class_matched[cls] = class_matched.get(cls, 0) + 1
         src = ds["primarySource"]
+        sfile, sloc, srev = _split_source_parts(src, path_to_rev)
 
         if ms["address"] and ds["addresses"]:
             doc_addrs = sorted(ds["addresses"])
             mismatched_addrs = [a for a in doc_addrs if a != ms["address"]]
             if mismatched_addrs:
                 actual_addr = mismatched_addrs[0]
-                issues.append(
+                conflicts.append(
                     {
                         "code": "ADDRESS_MISMATCH",
                         "severity": "error",
                         "tag": tag,
+                        "direction": cls,
                         "expected": ms["address"],
                         "actual": actual_addr,
                         "source": src,
+                        "sourceFile": sfile,
+                        "sourceLocation": sloc,
+                        "rev": srev,
                         "message": f"Address mismatch for '{tag}': manifest '{ms['address']}' vs docs '{actual_addr}'.",
                     }
                 )
@@ -545,14 +627,18 @@ def audit_io_manifest(
             mismatched_dirs = [d for d in doc_dirs if d != ms["direction"]]
             if mismatched_dirs:
                 actual_dir = mismatched_dirs[0]
-                issues.append(
+                conflicts.append(
                     {
                         "code": "DIRECTION_MISMATCH",
                         "severity": "error",
                         "tag": tag,
+                        "direction": cls,
                         "expected": ms["direction"],
                         "actual": actual_dir,
                         "source": src,
+                        "sourceFile": sfile,
+                        "sourceLocation": sloc,
+                        "rev": srev,
                         "message": f"Direction mismatch for '{tag}': manifest '{ms['direction']}' vs docs '{actual_dir}'.",
                     }
                 )
@@ -566,39 +652,75 @@ def audit_io_manifest(
             continue
         actual_addr = ds["addresses"][0] if ds["addresses"] else ""
         actual_dir = ds["directions"][0] if ds["directions"] else ""
+        if allowed_classes is not None and actual_dir and actual_dir not in allowed_classes:
+            continue
         actual_desc = f"{actual_addr} ({actual_dir})".strip() if (actual_addr or actual_dir) else tag
-        issues.append(
+        sfile, sloc, srev = _split_source_parts(ds["primarySource"], path_to_rev)
+        missing_evidence.append(
             {
                 "code": "MISSING_IN_PLC",
                 "severity": "error",
                 "tag": tag,
+                "direction": actual_dir,
                 "expected": "",
                 "actual": actual_desc,
                 "source": ds["primarySource"],
+                "sourceFile": sfile,
+                "sourceLocation": sloc,
+                "rev": srev,
                 "message": f"Signal '{tag}' found in docs ({ds['primarySource']}) is missing from manifest.",
             }
         )
 
-    issues.sort(key=lambda it: (it["code"], it["tag"], it.get("source", ""), it.get("actual", "")))
+    conflicts.sort(key=lambda it: (it["code"], it["tag"], it.get("source", ""), it.get("actual", "")))
+    missing_evidence.sort(key=lambda it: (it["code"], it["tag"], it.get("source", ""), it.get("actual", "")))
+    issues = sorted(
+        conflicts + missing_evidence,
+        key=lambda it: (it["code"], it["tag"], it.get("source", ""), it.get("actual", "")),
+    )
 
     counts_by_code: Dict[str, int] = {}
     for it in issues:
         counts_by_code[it["code"]] = counts_by_code.get(it["code"], 0) + 1
+
+    cov_by_class: Dict[str, Dict[str, Any]] = {}
+    for cls in sorted(class_totals.keys()):
+        tot = class_totals[cls]
+        mat = class_matched.get(cls, 0)
+        cov_by_class[cls] = {
+            "manifest": tot,
+            "matched": mat,
+            "coveragePct": round((mat * 100.0 / tot), 1) if tot > 0 else 100.0,
+        }
+    overall_pct = round((matched_count * 100.0 / len(manifest_by_tag)), 1) if manifest_by_tag else 100.0
 
     return {
         "schema": SCHEMA_NAME,
         "manifest": strip_long_path(os.path.abspath(manifest_path)),
         "source": manifest.get("source", {}),
         "scope": scope or "",
+        "classes": sorted(allowed_classes) if allowed_classes is not None else ["ALL"],
         "passed": len(issues) == 0,
+        "coverage": {
+            "overallPct": overall_pct,
+            "matched": matched_count,
+            "evaluatedSignals": len(manifest_by_tag),
+            "byClass": cov_by_class,
+        },
         "summary": {
+            "manifestSignalsTotal": len(all_signals),
             "manifestSignals": len(manifest_by_tag),
+            "excludedByClass": dict(sorted(excluded_by_class.items())),
             "docSignalsStructured": sum(1 for d in doc_signals.values() if d["structured"]),
             "filesScanned": files_scanned,
             "matched": matched_count,
+            "conflictCount": len(conflicts),
+            "missingEvidenceCount": len(missing_evidence),
             "issueCount": len(issues),
             "byCode": dict(sorted(counts_by_code.items())),
         },
+        "conflicts": conflicts,
+        "missingEvidence": missing_evidence,
         "issues": issues,
     }
 
@@ -627,6 +749,8 @@ def cap_io_audit_payload_for_inline(
         json.dump(full_payload, f, ensure_ascii=False, indent=2)
 
     all_issues: Sequence[Dict[str, Any]] = data.get("issues") or []
+    all_conflicts: Sequence[Dict[str, Any]] = data.get("conflicts") or []
+    all_missing: Sequence[Dict[str, Any]] = data.get("missingEvidence") or []
 
     def _build_trimmed(n: int) -> Dict[str, Any]:
         trimmed = dict(data)
@@ -636,6 +760,11 @@ def cap_io_audit_payload_for_inline(
         trimmed["shownIssues"] = n
         trimmed["spillPath"] = strip_long_path(spill_file)
         trimmed["issues"] = list(all_issues[:n])
+        # Keep proportional preview of conflicts first, then missingEvidence
+        c_keep = min(len(all_conflicts), n)
+        m_keep = max(0, n - c_keep)
+        trimmed["conflicts"] = list(all_conflicts[:c_keep])
+        trimmed["missingEvidence"] = list(all_missing[:m_keep])
         return {"ok": True, "verb": verb, "data": trimmed}
 
     lo, hi = 0, len(all_issues)

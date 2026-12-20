@@ -10,7 +10,7 @@ import zipfile
 from concurrent.futures import ProcessPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
-from .archive import inspect_zip_transmittal, read_zip_entry_bounded
+from .archive import find_rar_tool, inspect_rar_transmittal, inspect_zip_transmittal, read_zip_entry_bounded
 from .dwg_provider import extract_dwg_via_cad, plot_dwg_shx_pdf
 from .extractors import extract_bytes, extract_file_worker, extract_pdf
 from .paths import SUPPORTED_EXTS, long_path, parse_doc_metadata, sha256_file, strip_long_path
@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS files (
     source_rank INTEGER DEFAULT 0,
     is_old INTEGER DEFAULT 0,
     is_latest INTEGER DEFAULT 1,
+    latest_reason TEXT DEFAULT 'unique_doc',
     pages INTEGER DEFAULT 0,
     annots INTEGER DEFAULT 0,
     ocr_status TEXT DEFAULT 'not_needed',
@@ -100,41 +101,64 @@ def connect_db(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(long_path(db_path))
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA_SQL)
-    # Lightweight schema migration for pre-existing index DBs missing ocr_status
+    # Lightweight schema migration for pre-existing index DBs
     for table in ("files", "indexed_hashes"):
         cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
         if "ocr_status" not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN ocr_status TEXT DEFAULT 'not_needed'")
+        if table == "files" and "latest_reason" not in cols:
+            conn.execute("ALTER TABLE files ADD COLUMN latest_reason TEXT DEFAULT 'unique_doc'")
     return conn
 
 
 def _recompute_latest(conn: sqlite3.Connection) -> None:
-    """Mark is_latest=1 on the newest non-old file(s) per doc_code (and all non-old files without doc_code)."""
-    conn.execute("UPDATE files SET is_latest = CASE WHEN is_old = 1 THEN 0 ELSE 1 END")
+    """Mark is_latest=1 on newest non-old file(s) per doc_code or normalized rev-stem group, recording latest_reason."""
+    conn.execute(
+        "UPDATE files SET is_latest = CASE WHEN is_old = 1 THEN 0 ELSE 1 END, "
+        "latest_reason = CASE WHEN is_old = 1 THEN 'obsolete_folder' ELSE 'unique_doc' END"
+    )
     rows = conn.execute(
-        "SELECT id, doc_code, rev_num, emissao_rank, source_rank, is_old, ext "
-        "FROM files WHERE doc_code IS NOT NULL"
+        "SELECT id, rel_path, doc_code, rev, rev_num, emissao_rank, source_rank, is_old, ext "
+        "FROM files"
     ).fetchall()
-    # Group by (doc_code, ext_group) so both the latest PDF and latest XLSM/DWG of a doc stay latest
+    # Group by (doc_code, ext_group), or fallback to normalized rev-stripped stem when doc_code is absent
     groups: Dict[Tuple[str, str], List[sqlite3.Row]] = {}
     for r in rows:
         ext_grp = "xlsx" if r["ext"] in (".xlsx", ".xlsm") else r["ext"].lstrip(".")
-        groups.setdefault((r["doc_code"], ext_grp), []).append(r)
+        grp_key: Optional[str] = r["doc_code"]
+        if not grp_key:
+            meta = parse_doc_metadata(r["rel_path"])
+            grp_key = meta.get("doc_group")
+            if not grp_key:
+                # Also group identical non-rev stems across directories/copies if rev is absent
+                base_stem = os.path.splitext(os.path.basename(r["rel_path"].replace("/", "\\")))[0].strip().upper()
+                if base_stem:
+                    grp_key = "STEM:" + base_stem
+        if grp_key:
+            groups.setdefault((grp_key, ext_grp), []).append(r)
 
-    to_zero: List[Tuple[int]] = []
-    for (_code, _eg), items in groups.items():
+    updates: List[Tuple[int, str, int]] = []
+    for (grp_key, _eg), items in groups.items():
         active = [x for x in items if x["is_old"] == 0]
         if not active:
             continue
+        if len(active) == 1:
+            reason = "unique_in_group" if len(items) > 1 else "unique_doc"
+            updates.append((1, reason, active[0]["id"]))
+            continue
+        # Only collapse STEM:-only groups if at least one file has an explicit rev or identical stem duplicates exist
+        if grp_key.startswith("STEM:") and all(x["rev"] is None for x in active):
+            # Multiple files with identical filename in different dirs -> pick highest (emissao_rank, source_rank)
+            pass
         best = max(active, key=lambda x: (x["rev_num"], x["emissao_rank"], x["source_rank"]))
-        best_key = (best["rev_num"], best["emissao_rank"])
-        # Keep only the single highest source_rank among ties on (rev_num, emissao_rank)
         winner_id = best["id"]
+        winner_label = f"Rev.{best['rev']}" if best["rev"] else os.path.basename(best["rel_path"].replace("/", "\\"))
+        updates.append((1, "highest_rev_in_group", winner_id))
         for x in active:
             if x["id"] != winner_id:
-                to_zero.append((x["id"],))
-    if to_zero:
-        conn.executemany("UPDATE files SET is_latest = 0 WHERE id = ?", to_zero)
+                updates.append((0, f"superseded_by:{winner_label}", x["id"]))
+    if updates:
+        conn.executemany("UPDATE files SET is_latest = ?, latest_reason = ? WHERE id = ?", updates)
 
 
 def index_project(
@@ -175,13 +199,17 @@ def index_project(
     zip_refs: Dict[str, Tuple[str, str]] = {}  # sha256 -> (zip_abs_path, zip_info_name)
     zip_security_skipped: List[Dict[str, str]] = []
     zip_entries_discovered = 0
+    rar_entries_discovered = 0
+    rar_bytes_by_sha: Dict[str, Tuple[bytes, str, str]] = {}  # sha -> (raw_bytes, ext, vrel)
+    rar_tool = find_rar_tool()
+    skipped_by_ext: Dict[str, int] = {}
     seen_rel = set()
     errors: List[Dict[str, str]] = []
 
     for dp, dns, fns in os.walk(lroot):
         dns[:] = [d for d in dns if not d.startswith(".proj-")]
         for fn in fns:
-            if fn.startswith("~$"):
+            if fn.startswith("~$") or fn.startswith(".proj-"):
                 continue
             ext = os.path.splitext(fn)[1].lower()
             full = os.path.join(dp, fn)
@@ -226,7 +254,50 @@ def index_project(
                         zip_refs[zsha] = (full, str(zitem["zip_info_name"]))
                 continue
 
+            if ext == ".rar":
+                if rar_tool is None:
+                    skipped_by_ext[".rar"] = skipped_by_ext.get(".rar", 0) + 1
+                    continue
+                st = os.stat(full)
+                try:
+                    accepted, rejected = inspect_rar_transmittal(full, supported_exts=SUPPORTED_EXTS, tool=rar_tool)
+                except Exception as exc:
+                    errors.append({"sha256": "", "path": strip_long_path(full), "error": f"rar error: {exc}"})
+                    continue
+                rar_rel_fwd = rel.replace("\\", "/")
+                for rej in rejected:
+                    zip_security_skipped.append(
+                        {"archive": rar_rel_fwd, "entry": rej["entry"], "reason": rej["reason"]}
+                    )
+                for ritem in accepted:
+                    inner = str(ritem["inner_path"])
+                    vrel = f"{rar_rel_fwd}!/{inner}"
+                    rsha = str(ritem["sha256"])
+                    rext = str(ritem["ext"])
+                    rsize = int(ritem["size"])
+                    seen_rel.add(vrel)
+                    rar_entries_discovered += 1
+                    meta = parse_doc_metadata(f"{rar_rel_fwd}/{inner}")
+                    discovered.append(
+                        {
+                            "rel_path": vrel,
+                            "abs_path": "",
+                            "ext": rext,
+                            "size": rsize,
+                            "mtime": st.st_mtime,
+                            "sha256": rsha,
+                            "from_zip": False,
+                            "from_rar": True,
+                            **meta,
+                        }
+                    )
+                    if rsha not in rar_bytes_by_sha and isinstance(ritem.get("raw_bytes"), (bytes, bytearray)):
+                        rar_bytes_by_sha[rsha] = (bytes(ritem["raw_bytes"]), rext, vrel)
+                continue
+
             if ext not in SUPPORTED_EXTS:
+                ext_key = ext if ext else "(no-ext)"
+                skipped_by_ext[ext_key] = skipped_by_ext.get(ext_key, 0) + 1
                 continue
             seen_rel.add(rel)
             st = os.stat(full)
@@ -280,6 +351,9 @@ def index_project(
                     "INSERT OR REPLACE INTO indexed_hashes(sha256, ext, pages, annots, ocr_status, status, error) VALUES (?,?,?,?,?,?,?)",
                     (sha, ext, 0, 0, "not_needed", "skipped_dwg", "Run with --with-dwg to index via cad CLI"),
                 )
+        elif item.get("from_rar"):
+            # Handled directly from in-memory rar_bytes_by_sha below
+            continue
         elif item.get("from_zip"):
             if sha not in to_extract and sha not in zip_to_extract:
                 zip_to_extract[sha] = (item["zip_abs"], item["zip_info_name"], ext)
@@ -340,6 +414,25 @@ def index_project(
                     errors.append({"sha256": sha[:12], "path": f"{strip_long_path(zabs)}!/{zname}", "error": err})
                     _store_extracted(conn, sha, ext, res, "error", err)
                     indexed_hashes[sha] = (0, 0, "not_needed", "error", err)
+
+    # In-memory extraction for unique .rar transmittal entries (zero extraction to project tree)
+    if rar_bytes_by_sha:
+        for sha, (raw_bytes, ext, vrel) in rar_bytes_by_sha.items():
+            if sha in indexed_hashes or ext == ".dwg":
+                continue
+            try:
+                res = extract_bytes(raw_bytes, ext, ocr_fallback=ocr_fallback)
+                err = ""
+            except Exception as exc:
+                res = {"pages": 0, "annots": 0, "ocr_status": "not_needed", "chunks": [], "entities": []}
+                err = str(exc)
+            status = "error" if err else "ok"
+            ocr_st = str(res.get("ocr_status") or "not_needed")
+            if err:
+                errors.append({"sha256": sha[:12], "path": vrel, "error": err})
+            _store_extracted(conn, sha, ext, res, status, err or None)
+            indexed_hashes[sha] = (res["pages"], res["annots"], ocr_st, status, err or None)
+            extracted_count += 1
 
     # Sequential DWG extraction via cad CLI (Ring 1B headless) when --with-dwg
     dwg_extracted = 0
@@ -429,6 +522,7 @@ def index_project(
         "extractedNow": extracted_count,
         "dwgExtractedNow": dwg_extracted,
         "zipEntriesIndexed": zip_entries_discovered,
+        "rarEntriesIndexed": rar_entries_discovered,
         "zipSecuritySkipped": len(zip_security_skipped),
         "zipSecurityDetails": zip_security_skipped[:10],
         "ocrApplied": ocr_applied,
@@ -438,9 +532,15 @@ def index_project(
         "totalChunks": conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0],
         "totalEntities": conn.execute("SELECT COUNT(*) FROM entities").fetchone()[0],
         "latestFiles": conn.execute("SELECT COUNT(*) FROM files WHERE is_latest = 1").fetchone()[0],
+        "skippedByExt": dict(sorted(skipped_by_ext.items())),
         "errorsCount": len(errors),
         "errors": errors[:10],
     }
+    if skipped_by_ext.get(".rar", 0) > 0:
+        stats["rarNote"] = (
+            "Detected .rar archive(s). Convert to .zip (e.g. via 7z/WinRAR preserving folder provenance) "
+            "and re-run `proj index` for zero-extract transmittal indexing."
+        )
     conn.close()
     return stats
 

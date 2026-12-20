@@ -2873,5 +2873,168 @@ class TestCommercialGradePhase2(unittest.TestCase):
         self.assertIn("0 hit(s)", scrub.stdout)
 
 
+class TestFeedbackA3A4(unittest.TestCase):
+    def test_a3_utf8_subprocess_stdout_matches_out_file(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            doc_dir = root / "Documentação"
+            doc_dir.mkdir(parents=True, exist_ok=True)
+            (doc_dir / "Especificação.md").write_text(
+                "# Seção Técnica\nVálvula de pressão com medição PT-101 e calibração técnica\n",
+                encoding="utf-8",
+            )
+            index_project(str(root), str(root / ".proj-index.sqlite"), workers=1)
+
+            out_file = root / "search_out.json"
+            env = dict(os.environ)
+            env["PYTHONPATH"] = str(SRC)
+            env.pop("PYTHONUTF8", None)
+            env.pop("PYTHONIOENCODING", None)
+
+            p_inline = subprocess.run(
+                [sys.executable, str(ROOT / "proj.py"), "search", "calibração", "--dir", str(root)],
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(p_inline.returncode, 0, msg=p_inline.stderr)
+            raw_utf8 = p_inline.stdout.decode("utf-8")
+            self.assertNotIn("\ufffd", raw_utf8)
+            inline_json = json.loads(raw_utf8)
+
+            p_out = subprocess.run(
+                [sys.executable, str(ROOT / "proj.py"), "search", "calibração", "--dir", str(root), "--out", str(out_file)],
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(p_out.returncode, 0, msg=p_out.stderr)
+            file_json = json.loads(out_file.read_text(encoding="utf-8"))
+
+            self.assertEqual(inline_json["data"]["shown"], 1)
+            self.assertEqual(inline_json["data"]["hits"], file_json["data"]["hits"])
+            self.assertIn("Documentação", inline_json["data"]["hits"][0]["rel_path"])
+            self.assertIn("calibração", inline_json["data"]["hits"][0]["snippet"])
+
+    def test_a4_md_txt_csv_indexing_skipped_inventory_and_generic_latest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Notas.txt").write_text("Linha 1: Instrumento PIT-205\nLinha 2: Pressao nominal\n", encoding="utf-8")
+            (root / "Manual.md").write_text("# Operação\nVerifique a válvula XV-301.\n", encoding="utf-8")
+            (root / "Lista_IO_Rev0.csv").write_text(
+                "TAG;ADDRESS;DIRECTION\nLIT_101_PV;%IW64;AI\n",
+                encoding="utf-8",
+            )
+            (root / "Lista_IO_Rev1.csv").write_text(
+                "TAG;ADDRESS;DIRECTION\nLIT_101_PV;%IW64;AI\nPUMP_01_CMD;%QX0.0;DO\n",
+                encoding="utf-8",
+            )
+            (root / "Transmittal.rar").write_bytes(b"Rar!dummy")
+
+            from unittest.mock import patch
+            with patch("proj_cli.db.find_rar_tool", return_value=None):
+                stats = index_project(str(root), str(root / ".proj-index.sqlite"), workers=1)
+            self.assertEqual(stats["totalFiles"], 4)
+            self.assertEqual(stats["skippedByExt"], {".rar": 1})
+            self.assertIn("rarNote", stats)
+            # Rev0 superseded by Rev1 -> 3 latest files (Notas.txt, Manual.md, Lista_IO_Rev1.csv)
+            self.assertEqual(stats["latestFiles"], 3)
+
+            rc_d, out_d = _run_cli(["docs", "--dir", str(root)])
+            self.assertEqual(rc_d, 0)
+            by_name = {Path(f["rel_path"]).name: f for f in out_d["data"]["files"]}
+            self.assertEqual(by_name["Lista_IO_Rev1.csv"]["is_latest"], 1)
+            self.assertEqual(by_name["Lista_IO_Rev1.csv"]["latest_reason"], "highest_rev_in_group")
+            self.assertEqual(by_name["Lista_IO_Rev0.csv"]["is_latest"], 0)
+            self.assertTrue(by_name["Lista_IO_Rev0.csv"]["latest_reason"].startswith("superseded_by:Rev.1"))
+
+    def test_a4_io_audit_classes_mem_exclusion_coverage_sources_aliases_and_csv(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "IO_Approved_Rev1.csv").write_text(
+                "TAG;ADDRESS;DIRECTION\n"
+                "LIT_101;%IW64;AI\n"
+                "PIT_201_PV;%IW99;AI\n",
+                encoding="utf-8",
+            )
+            (root / "IO_Draft_Rev0.csv").write_text(
+                "TAG;ADDRESS;DIRECTION\n"
+                "DRAFT_ONLY;%IX9.0;DI\n",
+                encoding="utf-8",
+            )
+            index_project(str(root), str(root / ".proj-index.sqlite"), workers=1)
+
+            manifest = root / "manifest.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schema": "io-manifest/v1",
+                        "signals": [
+                            {"tag": "LIT_101_PV", "address": "%IW64", "direction": "AI"},
+                            {"tag": "PIT_201_PV", "address": "%IW66", "direction": "AI"},
+                            {"tag": "PLC_ONLY_DI", "address": "%IX0.1", "direction": "DI"},
+                            {"tag": "MEM_FLAG_01", "address": "%M0.0", "direction": "MEM"},
+                            {"tag": "MEM_FLAG_02", "address": "%M0.1", "direction": "MEM"},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            aliases_file = root / "aliases.json"
+            aliases_file.write_text(json.dumps({"LIT_101": "LIT_101_PV"}), encoding="utf-8")
+
+            rc, out = _run_cli(
+                [
+                    "io-audit",
+                    "--manifest",
+                    str(manifest),
+                    "--dir",
+                    str(root),
+                    "--sources",
+                    "IO_Approved",
+                    "--aliases",
+                    str(aliases_file),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            data = out["data"]
+            self.assertEqual(data["summary"]["manifestSignalsTotal"], 5)
+            self.assertEqual(data["summary"]["manifestSignals"], 3)
+            self.assertEqual(data["summary"]["excludedByClass"], {"MEM": 2})
+            self.assertEqual(data["coverage"]["evaluatedSignals"], 3)
+            self.assertEqual(data["coverage"]["matched"], 2)
+            self.assertEqual(len(data["conflicts"]), 1)
+            self.assertEqual(data["conflicts"][0]["code"], "ADDRESS_MISMATCH")
+            self.assertEqual(data["conflicts"][0]["rev"], "1")
+            self.assertEqual(len(data["missingEvidence"]), 1)
+            self.assertEqual(data["missingEvidence"][0]["code"], "MISSING_IN_DOCS")
+            self.assertEqual(data["missingEvidence"][0]["tag"], "PLC_ONLY_DI")
+
+    def test_rar_zero_extract_inspection_and_security_guards(self) -> None:
+        from proj_cli.archive import inspect_rar_transmittal
+
+        fake_entries = [
+            ("../evil.txt", 10, False),
+            ("Docs/Lista_IO.csv", 42, False),
+            ("Docs/Huge.pdf", 200 * 1024 * 1024, False),
+            ("Docs/Ignored.png", 100, False),
+        ]
+        fake_csv = b"TAG;ADDRESS;DIRECTION\nPT_101;%IW64;AI\n"
+
+        accepted, rejected = inspect_rar_transmittal(
+            "fake.rar",
+            tool=("7z", "7z.exe"),
+            list_fn=lambda _p, _t: fake_entries,
+            read_fn=lambda _p, _n, _t, _m: fake_csv,
+        )
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(accepted[0]["inner_path"], "Docs/Lista_IO.csv")
+        self.assertEqual(accepted[0]["ext"], ".csv")
+        self.assertEqual(len(rejected), 2)
+        reasons = [r["reason"] for r in rejected]
+        self.assertTrue(any("zip_slip" in r for r in reasons))
+        self.assertTrue(any("rar_bomb_entry_size" in r for r in reasons))
+
+
 if __name__ == "__main__":
     unittest.main()

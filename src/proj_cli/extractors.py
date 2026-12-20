@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import io
 import os
 import re
@@ -453,6 +454,115 @@ def extract_docx_bytes(data: bytes) -> Dict[str, Any]:
         return _extract_docx_from_zip(z)
 
 
+def _decode_text_bytes(data: bytes) -> str:
+    for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+def extract_text_bytes(data: bytes, *, ext: str = ".txt") -> Dict[str, Any]:
+    """Extract .md / .txt lines with exact 1-based line numbers for FTS5 and entity tracing."""
+    text = _decode_text_bytes(data)
+    kind = "md_line" if ext.lower() == ".md" else "txt_line"
+    chunks: List[Dict[str, Any]] = []
+    entities: List[Dict[str, Any]] = []
+    lines = text.splitlines()
+    for lnum, raw_line in enumerate(lines, start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        loc = f"L{lnum}"
+        chunks.append(
+            {
+                "kind": kind,
+                "location": loc,
+                "page": None,
+                "row_num": lnum,
+                "bbox": None,
+                "text": line,
+            }
+        )
+        for ekind, eval_ in extract_entities_from_text(line):
+            entities.append(
+                {
+                    "kind": ekind,
+                    "value": eval_,
+                    "location": loc,
+                    "page": None,
+                    "bbox": None,
+                }
+            )
+    return {"pages": len(lines), "annots": 0, "ocr_status": "not_needed", "chunks": chunks, "entities": entities}
+
+
+def extract_text(path: str, *, ext: str = ".txt") -> Dict[str, Any]:
+    with open(long_path(path), "rb") as f:
+        return extract_text_bytes(f.read(), ext=ext)
+
+
+def extract_csv_bytes(data: bytes) -> Dict[str, Any]:
+    """Extract .csv rows with auto-detected delimiter (;, ,, \\t, |) for FTS5 and structured io-audit."""
+    text = _decode_text_bytes(data)
+    sample = "\n".join(text.splitlines()[:20])
+    delimiter = ","
+    if sample.strip():
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=";,\t|")
+            delimiter = dialect.delimiter
+        except csv.Error:
+            counts = {d: sample.count(d) for d in (";", ",", "\t", "|")}
+            best_d, best_c = max(counts.items(), key=lambda kv: kv[1])
+            if best_c > 0:
+                delimiter = best_d
+
+    chunks: List[Dict[str, Any]] = []
+    entities: List[Dict[str, Any]] = []
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    row_count = 0
+    for rnum, row in enumerate(reader, start=1):
+        vals = [c.strip().replace("\n", " ") for c in row]
+        if not any(vals):
+            continue
+        row_count += 1
+        line = " | ".join(vals)
+        loc = f"CSV!R{rnum}"
+        chunks.append(
+            {
+                "kind": "csv_row",
+                "location": loc,
+                "page": None,
+                "row_num": rnum,
+                "bbox": None,
+                "text": line,
+            }
+        )
+        for ekind, eval_ in extract_entities_from_text(line):
+            entities.append(
+                {
+                    "kind": ekind,
+                    "value": eval_,
+                    "location": loc,
+                    "page": None,
+                    "bbox": None,
+                }
+            )
+    return {
+        "pages": 1 if row_count > 0 else 0,
+        "annots": 0,
+        "ocr_status": "not_needed",
+        "chunks": chunks,
+        "entities": entities,
+    }
+
+
+def extract_csv(path: str) -> Dict[str, Any]:
+    with open(long_path(path), "rb") as f:
+        return extract_csv_bytes(f.read())
+
+
 def extract_bytes(data: bytes, ext: str, *, ocr_fallback: bool = True) -> Dict[str, Any]:
     """Dispatch in-memory extraction for supported non-DWG document types."""
     low = ext.lower()
@@ -462,6 +572,10 @@ def extract_bytes(data: bytes, ext: str, *, ocr_fallback: bool = True) -> Dict[s
         return extract_xlsx_bytes(data)
     if low == ".docx":
         return extract_docx_bytes(data)
+    if low in (".md", ".txt"):
+        return extract_text_bytes(data, ext=low)
+    if low == ".csv":
+        return extract_csv_bytes(data)
     return {"pages": 0, "annots": 0, "ocr_status": "not_needed", "chunks": [], "entities": []}
 
 
@@ -476,6 +590,10 @@ def extract_file_worker(args: Tuple[Any, ...]) -> Tuple[str, Dict[str, Any], str
             return sha, extract_xlsx(abs_path), ""
         if ext == ".docx":
             return sha, extract_docx(abs_path), ""
+        if ext in (".md", ".txt"):
+            return sha, extract_text(abs_path, ext=ext), ""
+        if ext == ".csv":
+            return sha, extract_csv(abs_path), ""
         return sha, {"pages": 0, "annots": 0, "ocr_status": "not_needed", "chunks": [], "entities": []}, ""
     except Exception as e:
         return sha, {"pages": 0, "annots": 0, "ocr_status": "not_needed", "chunks": [], "entities": []}, str(e)

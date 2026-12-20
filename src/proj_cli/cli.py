@@ -68,7 +68,7 @@ def cmd_docs(args: argparse.Namespace) -> int:
                 params.append("." + t)
 
         rows = conn.execute(
-            f"SELECT rel_path, ext, size, sha256, doc_code, rev, emissao, is_old, is_latest, pages, annots, ocr_status, status "
+            f"SELECT rel_path, ext, size, sha256, doc_code, rev, emissao, is_old, is_latest, latest_reason, pages, annots, ocr_status, status "
             f"FROM files WHERE {' AND '.join(where)} ORDER BY doc_code NULLS LAST, rel_path LIMIT ?",
             params + [args.limit],
         ).fetchall()
@@ -304,6 +304,15 @@ def cmd_diff_rev(args: argparse.Namespace) -> int:
 
 def cmd_io_audit(args: argparse.Namespace) -> int:
     proj_dir, db_path = _resolve_db(args)
+    classes_arg = [c.strip().upper() for c in args.classes.split(",") if c.strip()] if args.classes else None
+    sources_arg = [s.strip() for s in args.sources.split(",") if s.strip()] if args.sources else None
+    aliases_arg: Optional[Dict[str, str]] = None
+    if args.aliases:
+        with open(long_path(args.aliases), "r", encoding="utf-8") as af:
+            loaded = json.load(af)
+            if isinstance(loaded, dict):
+                aliases_arg = {str(k): str(v) for k, v in loaded.items()}
+
     conn = connect_db(db_path)
     try:
         res = audit_io_manifest(
@@ -311,6 +320,10 @@ def cmd_io_audit(args: argparse.Namespace) -> int:
             args.manifest,
             scope=args.scope,
             latest_only=not args.all_revs,
+            classes=classes_arg,
+            include_mem=bool(args.include_mem),
+            sources=sources_arg,
+            aliases=aliases_arg,
         )
     finally:
         conn.close()
@@ -546,6 +559,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_io.add_argument("--dir", help="Project root directory (default: cwd).")
     p_io.add_argument("--db", help="Custom SQLite DB path.")
     p_io.add_argument("--scope", help="Filter indexed docs by relative path substring.")
+    p_io.add_argument("--classes", help="Comma-separated signal classes to audit (default: DI,DO,AI,AO).")
+    p_io.add_argument("--include-mem", action="store_true", help="Include MEM (internal memory) signals in audit.")
+    p_io.add_argument("--sources", help="Comma-separated authorized source file/doc_code substrings.")
+    p_io.add_argument("--aliases", help="Path to JSON map of alias_tag -> canonical_manifest_tag.")
     p_io.add_argument("--all-revs", action="store_true", help="Include older/obsolete revisions.")
     p_io.add_argument("--strict", action="store_true", help="Exit non-zero when any audit issue exists.")
     p_io.add_argument("--out", help="Write full untruncated JSON audit report to file.")
@@ -560,7 +577,19 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _configure_utf8_stdio() -> None:
+    """Force deterministic UTF-8 stdout/stderr on Windows (avoids cp1252/U+FFFD corruption in pipes)."""
+    for stream, err_mode in ((sys.stdout, "strict"), (sys.stderr, "replace")):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors=err_mode)
+            except Exception:
+                pass
+
+
 def main(argv: Optional[List[str]] = None) -> int:
+    _configure_utf8_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

@@ -62,7 +62,7 @@ def _collect_files() -> List[Path]:
         p = ROOT / top
         if p.is_file():
             files.append(p)
-    for sub in ("src", "tests", "scripts"):
+    for sub in ("src", "tests", "scripts", "references"):
         sub_dir = ROOT / sub
         if sub_dir.is_dir():
             for p in sorted(sub_dir.rglob("*")):

@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import re
+import shutil
 import sys
 from typing import Any, Dict, List, Optional
 
@@ -16,9 +18,10 @@ from .area import trace_area
 from .bom import audit_bom, parse_memorial
 from .db import connect_db, index_project
 from .diff_rev import DEFAULT_INLINE_CAP_BYTES, cap_diff_payload_for_inline, diff_revisions
+from .extractors import _find_ocr_engine
 from .io_audit import audit_io_manifest, cap_io_audit_payload_for_inline
-from .paths import default_db_path, emit_json, long_path, output_limit_bytes, strip_long_path
-from .profiles import load_profile
+from .paths import SUPPORTED_EXTS, default_db_path, emit_json, long_path, output_limit_bytes, strip_long_path
+from .profiles import BUILTIN_PROFILE_NAMES, load_profile
 from .report import generate_report
 from .schema import build_help_catalog, get_verb_schema
 from .server import serve_report
@@ -407,6 +410,31 @@ def cmd_crop(args: argparse.Namespace) -> int:
         doc.close()
 
 
+def cmd_diag(args: argparse.Namespace) -> int:
+    """Single-call Ring-0 boot diagnostic."""
+    ocr_kind, _ = _find_ocr_engine()
+    cad_ok = shutil.which("cad") is not None
+    pymupdf_ver = str(getattr(pymupdf, "__version__", None) or "unknown")
+    data: Dict[str, Any] = {
+        "product": "proj",
+        "version": __version__,
+        "ring0Ready": True,
+        "python": platform.python_version(),
+        "pymupdf": pymupdf_ver,
+        "ocrAvailable": ocr_kind is not None,
+        "cadAvailable": cad_ok,
+        "next": [
+            "Run `proj index <dir> --profile auto` to index a project.",
+            "Run `proj help --json` for the verb catalog.",
+        ],
+    }
+    if not args.brief:
+        data["ocrEngine"] = ocr_kind
+        data["profiles"] = list(BUILTIN_PROFILE_NAMES)
+        data["supportedExts"] = sorted(SUPPORTED_EXTS)
+    return emit_json("diag", data, out_path=args.out)
+
+
 def cmd_help(args: argparse.Namespace) -> int:
     verb_parts = [p for p in (args.verb or []) if p]
     if args.schema:
@@ -567,6 +595,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_io.add_argument("--strict", action="store_true", help="Exit non-zero when any audit issue exists.")
     p_io.add_argument("--out", help="Write full untruncated JSON audit report to file.")
     p_io.set_defaults(func=cmd_io_audit)
+
+    p_diag = sub.add_parser("diag", help="Single-call Ring-0 boot diagnostic (Python, PyMuPDF, OCR, CAD).")
+    p_diag.add_argument("--brief", action="store_true", help="Return compact boot diagnostic (<= 1 KB).")
+    p_diag.add_argument("--out", help="Write full JSON output to file.")
+    p_diag.set_defaults(func=cmd_diag)
 
     p_help = sub.add_parser("help", help="Show compact JSON verb catalog or per-verb runnable JSON schema.")
     p_help.add_argument("verb", nargs="*", help="Verb name (e.g. io-audit, bom audit).")

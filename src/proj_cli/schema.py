@@ -8,6 +8,17 @@ from . import __version__
 from .profiles import BUILTIN_PROFILE_NAMES
 
 _VERB_SCHEMAS: Dict[str, Dict[str, Any]] = {
+    "diag": {
+        "verb": "diag",
+        "usage": "proj diag [--brief] [--out PATH]",
+        "summary": "Single-call Ring-0 boot diagnostic: CLI version, Python/PyMuPDF, OCR/CAD availability, and next steps.",
+        "example": {"cmd": ["diag", "--brief"]},
+        "flags": {
+            "--brief": "Return compact boot diagnostic (<= 1 KB).",
+            "--out": "Write full JSON output to file.",
+        },
+        "outputKeys": ["product", "version", "ring0Ready", "python", "pymupdf", "ocrAvailable", "cadAvailable", "next"],
+    },
     "index": {
         "verb": "index",
         "usage": "proj index <dir> [--profile NAME|PATH] [--with-dwg] [--no-ocr] [--workers N] [--force] [--db PATH] [--out PATH]",

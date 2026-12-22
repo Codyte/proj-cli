@@ -2872,6 +2872,66 @@ class TestCommercialGradePhase2(unittest.TestCase):
         self.assertEqual(scrub.returncode, 0, msg=scrub.stdout + scrub.stderr)
         self.assertIn("0 hit(s)", scrub.stdout)
 
+    def test_diag_brief_and_schema(self) -> None:
+        import subprocess
+        from unittest.mock import patch
+        from proj_cli import __version__
+
+        with patch("proj_cli.cli._find_ocr_engine", return_value=(None, None)), patch(
+            "proj_cli.cli.shutil.which", return_value=None
+        ):
+            rc, out = _run_cli(["diag", "--brief"])
+        self.assertEqual(rc, 0)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["verb"], "diag")
+        raw = json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.assertLessEqual(len(raw), 1024, msg=f"diag --brief exceeded 1 KB: {len(raw)} B")
+
+        data = out["data"]
+        self.assertEqual(data["product"], "proj")
+        self.assertEqual(data["version"], __version__)
+        self.assertIs(data["ring0Ready"], True)
+        self.assertIsInstance(data["python"], str)
+        self.assertIsInstance(data["pymupdf"], str)
+        self.assertIs(data["ocrAvailable"], False)
+        self.assertIs(data["cadAvailable"], False)
+        self.assertIsInstance(data["next"], list)
+        self.assertGreater(len(data["next"]), 0)
+
+        with patch("proj_cli.cli._find_ocr_engine", return_value=("pytesseract", object())), patch(
+            "proj_cli.cli.shutil.which", return_value="cad"
+        ):
+            rc_full, out_full = _run_cli(["diag"])
+        self.assertEqual(rc_full, 0)
+        self.assertIs(out_full["data"]["ocrAvailable"], True)
+        self.assertIs(out_full["data"]["cadAvailable"], True)
+        self.assertEqual(out_full["data"]["ocrEngine"], "pytesseract")
+        self.assertIn("profiles", out_full["data"])
+        self.assertIn("supportedExts", out_full["data"])
+
+        # Subprocess CLI + help diag --schema (< 2 KB)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        proc = subprocess.run(
+            [sys.executable, "-m", "proj_cli", "diag", "--brief"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertLessEqual(len(proc.stdout.encode("utf-8")), 1024)
+        self.assertTrue(json.loads(proc.stdout)["data"]["ring0Ready"])
+
+        rc_s, out_s = _run_cli(["help", "diag", "--schema"])
+        self.assertEqual(rc_s, 0)
+        self.assertLess(len(json.dumps(out_s, ensure_ascii=False, separators=(",", ":")).encode("utf-8")), 2048)
+        self.assertEqual(out_s["data"]["verb"], "diag")
+
+        rc_h, out_h = _run_cli(["help", "--json"])
+        self.assertEqual(rc_h, 0)
+        self.assertIn("diag", {v["verb"] for v in out_h["data"]["verbs"]})
+
 
 class TestFeedbackA3A4(unittest.TestCase):
     def test_a3_utf8_subprocess_stdout_matches_out_file(self) -> None:

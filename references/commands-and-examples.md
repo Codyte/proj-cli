@@ -47,7 +47,7 @@ proj diff-rev ./rev0.sqlite ./rev1.sqlite [--dir DIR] [--db PATH] [--scope SUBST
 proj io-audit --manifest ./io-manifest.json --dir ./project [--db PATH] [--scope SUBSTR] [--classes DI,DO,AI,AO] [--include-mem] [--sources LIST] [--aliases JSON] [--all-revs] [--strict] [--out FILE]
 
 # Generate canonical IR + report.md, CSVs, offline 3-pane report.html, and report_model.json
-proj report ./project [--scope SUBSTR] [--memorial PATH] [--profile auto|generic|isa-5.1|iec-61355|PATH] [--format md,csv,html,json] [--out-dir DIR] [--all-revs] [--with-crops] [--max-crops N] [--db PATH]
+proj report ./project [--scope SUBSTR] [--memorial PATH] [--hookup-spec PATH] [--profile auto|generic|isa-5.1|iec-61355|PATH] [--format md,csv,html,json] [--out-dir DIR] [--all-revs] [--with-crops] [--max-crops N] [--db PATH]
 
 # Serve report.html locally (127.0.0.1) for native OS file opening
 proj open ./.proj-reports/all/report.html [--port 0] [--no-browser]

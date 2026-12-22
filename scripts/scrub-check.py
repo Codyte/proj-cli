@@ -31,13 +31,47 @@ def _build_rules() -> List[Tuple[str, re.Pattern[str]]]:
         "jg" + "abriel",
         r"p/li" + "nde",
     ]
+    project_rule_tokens = [
+        "_MASTER" + "_SPEC",
+        "VP" + "SA",
+        "DRI" + "OX",
+        "WLR" + "655",
+        "TO-" + "6500",
+        "NG" + "1750",
+        "TC-16" + r"[124]0",
+        "HC-(?:0?8" + "00|28" + "00|38" + "00)",
+        "BLOC#" + r"[123]",
+        "VOR" + "TEC" + r"\s*737",
+        "WM-" + r"PA-\d+",
+        "THT-" + "3R60",
+        "KFFS-" + "N4T4",
+        "SS-" + "810-",
+        "SS-45" + "S8",
+        "SS-43" + "GS4",
+        "SN" + "OOP",
+        "ASTM" + r"\s*G93",
+        "qtd" + "Solo",
+        "solo" + "Refs",
+        "_parse_solo_" + "quote_pdf",
+    ]
+    doc_code_tokens = [
+        r"&CR-[A-Z]-[A-Z]{2}\s*\d",
+        "LP" + r"\s*1003",
+        "SD" + r"\s*1001",
+        "LS" + r"\s*034",
+        "LB" + r"\s*7002",
+        "ZH" + r"\s*800[126]",
+        "REF-" + r"800[12]",
+        "RFI-" + r"0[1-4]",
+    ]
     rules: List[Tuple[str, str]] = [
         ("personal-win-path", r"[A-Za-z]:\\Users\\(?!(?:<USERPROFILE>|<user>|Public|Default)(?:[\\\"'\s/]|$))[A-Za-z0-9._\-]+"),
         ("personal-posix-path", r"(?:/Users|/home)/(?!(?:<USERPROFILE>|<user>|Shared|runner|ubuntu)(?:[/\"'\s]|$))[A-Za-z0-9._\-]+"),
         ("personal-email", r"[A-Za-z0-9._%+\-]+@(?:gmail|hotmail|outlook|yahoo)\.com"),
         ("private-key", r"BEGIN\s+(?:RSA\s+|OPENSSH\s+|EC\s+)?PRIVATE\s+KEY"),
         ("client-or-vendor", r"(?i)\b(?:" + "|".join(client_tokens) + r")\b"),
-        ("project-id", r"(?i)(?:&CR-[A-Z]-[A-Z]{2}\s*\d|LP\s*1003|SD\s*1001|LS\s*034-60X)"),
+        ("project-id", r"(?i)(?:" + "|".join(doc_code_tokens) + r")"),
+        ("project-rule-leak", r"(?i)(?:" + "|".join(project_rule_tokens) + r")"),
         ("vendor-pdf", r"(?i)10112026" + "_SO" + "LO"),
     ]
 

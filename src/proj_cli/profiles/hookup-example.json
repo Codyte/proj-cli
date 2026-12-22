@@ -1,0 +1,234 @@
+{
+  "schemaVersion": "hookup-spec/v1",
+  "name": "hookup-example",
+  "description": "Synthetic example profile demonstrating declarative hook-up / tubing reconciliation rules (zero client or project data).",
+  "barLength": 6.0,
+  "defaultArea": "Process Unit",
+  "tagRegex": "\\b(?:PI|PT|PIT|PDI|PDIT|LT|LI|LIT|FT|FIT|FE|FV|PV|PIC|PCV|PSV|XV|AV|AI|AT|AIT|QY|TT|TI|TE|TC|TL|HC|HS|HV|LS|PS|FS|SV|SOV|AE|JB|JBE|VT|ZS|ZT|XS)[-_ ]?\\d{3,5}[A-Z]?\\b",
+  "pidNoteRegex": "\\b(?:P&ID|PID[-_ ]?\\d+)\\b",
+  "labels": {
+    "tabTitle": "Hook-up & Tubing",
+    "typicalLabel": "Typicals",
+    "quoteLabel": "Supplier Quote",
+    "baseLabel": "Base",
+    "serviceLabel": "Special Clean Service",
+    "noServiceLabel": "Standard Service",
+    "p2dGroup": "03 · Hook-up Typicals & Quote",
+    "exportSheetName": "Hookup_Audit",
+    "exportFilePrefix": "hookup_audit_",
+    "docErrorLabel": "DOC ERROR"
+  },
+  "codeEquivalences": {
+    "FTG-12-8": "FTG-12-1-8",
+    "VLV-25-ALT": "VLV-25-STD",
+    "TUB-12-124": "TUBING 1/2\" x 0.049\" (1.24mm)",
+    "TUB-12-089": "TUBING 1/2\" x 0.035\" (0.89mm)",
+    "TUB-06-089": "TUBING 1/4\" x 0.035\" (0.89mm)"
+  },
+  "stripCodeSuffixes": [
+    "-(?:CLEAN|SC)$"
+  ],
+  "clientSuppliedMarkers": [
+    "BY_CLIENT",
+    "BY CLIENT",
+    "BY_OWNER",
+    "BY OWNER",
+    "P/CLIENT",
+    "P/OWNER"
+  ],
+  "specialService": {
+    "enabled": true,
+    "label": "Special Clean Service",
+    "noteRegex": "CLEAN\\s*SERVICE|DEGREASED|SPEC-CLEAN"
+  },
+  "docKeySuffixes": [
+    {
+      "docId": "TYP-PNEUM",
+      "suffix": " [PNEUM]",
+      "keys": [
+        "FTG-12-1-8",
+        "FTG-12-1-4",
+        "TUBING 1/2\" x 0.049\" (1.24mm)"
+      ]
+    }
+  ],
+  "tubingRules": [
+    {
+      "descContains": ["TUBING"],
+      "dimContains": ["1/4"],
+      "key": "TUBING 1/4\" x 0.035\" (0.89mm)"
+    },
+    {
+      "descContains": ["TUBING"],
+      "dimContains": ["0,049", "0.049"],
+      "key": "TUBING 1/2\" x 0.049\" (1.24mm)"
+    },
+    {
+      "descContains": ["TUBING"],
+      "key": "TUBING 1/2\" x 0.035\" (0.89mm)"
+    }
+  ],
+  "keyRules": [
+    {
+      "docId": "TYP-PROC",
+      "page": 12,
+      "descContains": ["HOSE"],
+      "key": "HOSE-1.5-3M"
+    },
+    {
+      "descContains": ["FLEXIBLE WHIP"],
+      "key": "WHIP-FLEX-1/4"
+    }
+  ],
+  "documents": [
+    {
+      "id": "TYP-PNEUM",
+      "shortLabel": "TYP-PNEUM",
+      "title": "TYPICAL DETAILS - PNEUMATIC",
+      "kind": "Pneumatic",
+      "parser": "process",
+      "matchPatterns": ["TYP-9001", "HOOKUP-PNEUM"],
+      "preferPathSubstrings": ["LATEST", "REV_FINAL"],
+      "targetMaxDim": 2600
+    },
+    {
+      "id": "TYP-PROC",
+      "shortLabel": "TYP-PROC",
+      "title": "TYPICAL DETAILS - PROCESS",
+      "kind": "Process",
+      "parser": "process",
+      "matchPatterns": ["TYP-9002", "HOOKUP-PROC"],
+      "preferPathSubstrings": ["LATEST", "REV_FINAL"],
+      "pageAreaOverrides": {
+        "12": "Storage"
+      },
+      "targetMaxDim": 2600
+    },
+    {
+      "id": "TYP-ELEC",
+      "shortLabel": "TYP-ELEC",
+      "title": "TYPICAL DETAILS - ELECTRICAL",
+      "kind": "Electrical",
+      "parser": "electrical",
+      "matchPatterns": ["TYP-9006", "HOOKUP-ELEC"],
+      "preferPathSubstrings": ["LATEST", "REV_FINAL"],
+      "targetMaxDim": 2400
+    }
+  ],
+  "quote": {
+    "pathSubstrings": ["QUOTE", "COTAC", "PROPOSTA", "RFQ"],
+    "extraSubdirs": ["02 - Quotes"],
+    "contentMatchRegex": "FTG-12|FTG-06|TUB-12|VLV-25",
+    "docCode": "QUOTE (Tubing)",
+    "docTitle": "Supplier Quote — Tubing & Fittings",
+    "targetMaxDim": 2200
+  },
+  "areaGroups": [
+    {
+      "label": "Utilities",
+      "keywords": ["UTIL-A", "COOL-100", "PUMP-U"]
+    },
+    {
+      "label": "Storage",
+      "keywords": ["TANK-200", "STOR-B"]
+    }
+  ],
+  "areaMap": [
+    {
+      "code": "100",
+      "label": "Area 100 · Process Unit A",
+      "keywords": ["UNIT-A", "PROC-100", "-100", "-101"]
+    },
+    {
+      "code": "200",
+      "label": "Area 200 · Storage",
+      "keywords": ["TANK-200", "STOR-B", "-200", "-201"]
+    },
+    {
+      "code": "300",
+      "label": "Area 300 · Control Room",
+      "keywords": ["CONTROL ROOM", "SALA DE CONTROLE", "300"]
+    }
+  ],
+  "catalog": [
+    {
+      "item": 1,
+      "key": "FTG-12-1-8",
+      "lot": "A - Process (Clean)",
+      "baseRef": "2.1.1",
+      "code": "FTG-12-1-8-CLEAN",
+      "desc": "Stainless Steel 316 Male Connector, 1/2\" OD x 1/2\" NPT, clean service.",
+      "unit": "ea",
+      "specialService": true,
+      "recommendedBuy": 40,
+      "origin": "TYP-PROC p.2.",
+      "destination": "Process transmitter impulse lines.",
+      "reason": "Exact match between typical drawings and supplier quote.",
+      "note": "Matches typical quantity."
+    },
+    {
+      "item": 2,
+      "key": "FTG-06-1-4",
+      "lot": "A - Process (Clean)",
+      "baseRef": "2.1.2",
+      "code": "FTG-06-1-4-CLEAN",
+      "desc": "Stainless Steel 316 Male Connector, 1/4\" OD x 1/4\" NPT, clean service.",
+      "unit": "ea",
+      "specialService": true,
+      "recommendedBuy": 12,
+      "origin": "TYP-PROC p.2.",
+      "destination": "Analyzer calibration lines.",
+      "reason": "Check supplier over-quantity before ordering.",
+      "note": "Verify quote count against typical BOM."
+    },
+    {
+      "item": 3,
+      "key": "FTG-12-1-8 [PNEUM]",
+      "lot": "B - Pneumatic (Air)",
+      "baseRef": "2.2.1",
+      "code": "FTG-12-1-8-STD",
+      "desc": "Stainless Steel 316 Male Connector, 1/2\" OD x 1/2\" NPT, instrument air.",
+      "unit": "ea",
+      "specialService": false,
+      "recommendedBuy": 18,
+      "origin": "TYP-PNEUM p.2.",
+      "destination": "Control valve actuator air supply.",
+      "reason": "Standard finish; no special cleaning required.",
+      "note": "Confirm pneumatic sheet included in quote."
+    },
+    {
+      "item": 4,
+      "key": "TUBING 1/4\" x 0.035\" (0.89mm)",
+      "lot": "A - Process (Clean)",
+      "baseRef": "2.1.0",
+      "code": "TUB-06-089-CLEAN",
+      "desc": "Seamless 316L Tubing, 1/4\" OD x 0.035\" wall, supplied in coils.",
+      "unit": "m",
+      "specialService": true,
+      "defaultQty": 120,
+      "recommendedBuy": 126,
+      "forceStatus": "FORA_SPEC",
+      "origin": "TYP-PROC p.3 + project tubing spec.",
+      "destination": "Continuous analyzer sample lines.",
+      "reason": "Example spec exception when supplier quotes straight lengths instead of coils.",
+      "note": "Request coil delivery with zero splices."
+    },
+    {
+      "item": 5,
+      "key": "BY_CLIENT",
+      "lot": "C - Owner Supplied",
+      "baseRef": "2.3.0",
+      "code": "BY_CLIENT (MANIFOLD)",
+      "desc": "3-Valve Manifold, Stainless Steel 316 — supplied by project owner.",
+      "unit": "ea",
+      "specialService": false,
+      "defaultQty": 10,
+      "recommendedBuy": 0,
+      "forceStatus": "OWNER",
+      "origin": "Marked BY_CLIENT on typical sheets.",
+      "destination": "Differential pressure transmitters.",
+      "reason": "Tracked for installation labor only; do not purchase.",
+      "note": "Owner supplied."
+    }
+  ]
+}

@@ -55,6 +55,8 @@ def _merge_profile(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, 
                 if isinstance(pats, list):
                     existing = section.get(role, [])
                     section[role] = list(dict.fromkeys(pats + existing))
+    if isinstance(override.get("hookup"), dict):
+        merged["hookup"] = copy.deepcopy(override["hookup"])
     return merged
 
 

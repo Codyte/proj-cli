@@ -157,13 +157,14 @@ _VERB_SCHEMAS: Dict[str, Dict[str, Any]] = {
     },
     "report": {
         "verb": "report",
-        "usage": "proj report [dir] [--scope SUB] [--memorial PATH] [--profile NAME|PATH] [--format LIST] [--out-dir DIR] [--all-revs] [--with-crops] [--max-crops N] [--db PATH]",
+        "usage": "proj report [dir] [--scope SUB] [--memorial PATH] [--hookup-spec PATH] [--profile NAME|PATH] [--format LIST] [--out-dir DIR] [--all-revs] [--with-crops] [--max-crops N] [--db PATH]",
         "summary": "Generate multi-format audit report (md, csv, html, json) via canonical IR.",
         "example": {"cmd": ["report", "./project", "--profile", "auto", "--format", "md,csv,html,json"]},
         "flags": {
             "dir": "Project root directory (default: cwd).",
             "--scope": "Relative path substring filter.",
             "--memorial": "Explicit path to material catalog (.xlsm/.xlsx/.pdf).",
+            "--hookup-spec": "Optional JSON hook-up/tubing audit spec path.",
             "--profile": "Profile: auto, generic, isa-5.1, iec-61355, or JSON path.",
             "--format": "Comma-separated formats (default: md,csv,html,json).",
             "--out-dir": "Output directory.",

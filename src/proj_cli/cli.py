@@ -266,6 +266,7 @@ def cmd_report(args: argparse.Namespace) -> int:
             latest_only=not args.all_revs,
             with_crops=args.with_crops,
             max_crops=args.max_crops,
+            hookup_spec_path=args.hookup_spec,
         )
         return emit_json("report", res, project_dir=proj_dir)
     finally:
@@ -549,6 +550,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("dir", nargs="?", default=None, help="Project root directory (default: cwd).")
     p_rep.add_argument("--scope", help="Restrict report to path substring.")
     p_rep.add_argument("--memorial", help="Explicit path to material catalog (.xlsm/.xlsx/.pdf).")
+    p_rep.add_argument("--hookup-spec", help="Optional JSON hook-up/tubing audit spec path (or profile containing a 'hookup' section).")
     p_rep.add_argument("--profile", default="auto", help="Project profile: auto, generic, isa-5.1, iec-61355, or JSON path.")
     p_rep.add_argument("--format", default="md,csv,html,json", help="Comma-separated formats (default: md,csv,html,json).")
     p_rep.add_argument("--out-dir", help="Output directory (default: <dir>/.proj-reports/<scope_or_all>).")

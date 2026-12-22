@@ -198,7 +198,7 @@ class TestBomAndDittoScopeFiltering(unittest.TestCase):
     def test_ditto_scope_and_boilerplate_filtering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            memorial = root / "&PR-E-LB 7002_Rev.0.xlsx"
+            memorial = root / "&PR-E-LB 9002_Rev.0.xlsx"
             _make_xlsx(
                 memorial,
                 {
@@ -402,7 +402,7 @@ class TestProfilesAndReport(unittest.TestCase):
         isa = load_profile("isa-5.1")
         generic = load_profile("generic")
 
-        self.assertEqual(classify_doc_role("01/&PR-E-LB 7002_Rev.0.xlsm", "&PR-E-LB 7002", ".xlsm", iec), "catalog")
+        self.assertEqual(classify_doc_role("01/&PR-E-LB 9002_Rev.0.xlsm", "&PR-E-LB 9002", ".xlsm", iec), "catalog")
         self.assertEqual(classify_doc_role("02/Lista de Materiais.xlsx", None, ".xlsx", generic), "catalog")
         self.assertEqual(classify_doc_role("02/&PR-J-LC 8001.xlsx", "&PR-J-LC 8001", ".xlsx", iec), "cable_list")
         self.assertEqual(classify_doc_role("02/Planta_Baixa_Area1.pdf", None, ".pdf", generic), "layout")
@@ -449,7 +449,7 @@ class TestProfilesAndReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             # 1. Memorial (catalog)
-            mem = root / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
+            mem = root / "01 - Docs" / "&PR-E-LB 9002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -626,7 +626,7 @@ class TestProfilesAndReport(unittest.TestCase):
             root = Path(tmp)
 
             # 1. Memorial with used-in-scope, used-in-other-scope, and truly unused items
-            mem = root / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
+            mem = root / "01 - Docs" / "&PR-E-LB 9002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -727,7 +727,7 @@ class TestProfilesAndReport(unittest.TestCase):
             self.assertIn("Sem ocorrência no Projeto", html_text)
 
     def test_quantities_lc_multicable_dedup_and_rotated_zh_typical(self) -> None:
-        # 1. Rotated 90° typical PDF annotations (exact &PR-J-ZH 8006 layout)
+        # 1. Rotated 90° typical PDF annotations (exact &PR-J-ZH 9006 layout)
         def _box(x: float, y: float) -> str:
             return f"{x-5:.1f},{y-5:.1f},{x+5:.1f},{y+5:.1f}"
 
@@ -758,8 +758,8 @@ class TestProfilesAndReport(unittest.TestCase):
             zh_annots,
             page=2,
             page_title="TÍPICOS PARA TRANSMISSORES",
-            doc_code="&PR-J-ZH 8006",
-            rel_path=r"02 - Inst\&PR-J-ZH 8006_Rev.2.pdf",
+            doc_code="&PR-J-ZH 9006",
+            rel_path=r"02 - Inst\&PR-J-ZH 9006_Rev.2.pdf",
         )
         self.assertEqual(len(zh_entries), 2)
         by_zh = {e["codigo"]: e for e in zh_entries}
@@ -771,7 +771,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            mem = root / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
+            mem = root / "01 - Docs" / "&PR-E-LB 9002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -812,7 +812,7 @@ class TestProfilesAndReport(unittest.TestCase):
             self.assertEqual(lc_by_code["CBL-NEW"]["scope"], "BY SKID SUPPLIER")
 
             # Add rotated ZH typical PDF into SQLite chunks and run full report generation
-            zh_pdf = root / "02 - Inst" / "&PR-J-ZH 8006_Rev.2.pdf"
+            zh_pdf = root / "02 - Inst" / "&PR-J-ZH 9006_Rev.2.pdf"
             _make_pdf(zh_pdf, ["Capa", "TÍPICOS PARA TRANSMISSORES"])
 
             db_path = root / ".proj-index.sqlite"
@@ -820,7 +820,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
             conn = connect_db(str(db_path))
             try:
-                zh_sha = conn.execute("SELECT sha256 FROM files WHERE doc_code='&PR-J-ZH 8006'").fetchone()["sha256"]
+                zh_sha = conn.execute("SELECT sha256 FROM files WHERE doc_code='&PR-J-ZH 9006'").fetchone()["sha256"]
                 for an in zh_annots:
                     conn.execute(
                         "INSERT INTO chunks(sha256, kind, location, page, bbox, text) VALUES (?,?,?,?,?,?)",
@@ -861,7 +861,7 @@ class TestProfilesAndReport(unittest.TestCase):
             root = Path(tmp)
 
             # 1. Memorial
-            mem = root / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
+            mem = root / "01 - Docs" / "&PR-E-LB 9002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -909,7 +909,7 @@ class TestProfilesAndReport(unittest.TestCase):
             self.assertTrue(all("TOTAL" not in e["location"] for e in q_entries))
 
             # 3. Typical PDF with SHX annot for EL6 and rotated table for DR2 -> must produce BOM item crops!
-            zh_pdf = root / "02 - Inst" / "&PR-J-ZH 8006_Rev.2.pdf"
+            zh_pdf = root / "02 - Inst" / "&PR-J-ZH 9006_Rev.2.pdf"
             _make_pdf(
                 zh_pdf,
                 ["Capa", "TÍPICOS PARA TRANSMISSORES"],
@@ -921,7 +921,7 @@ class TestProfilesAndReport(unittest.TestCase):
 
             conn = connect_db(str(db_path))
             try:
-                zh_sha = conn.execute("SELECT sha256 FROM files WHERE doc_code='&PR-J-ZH 8006'").fetchone()["sha256"]
+                zh_sha = conn.execute("SELECT sha256 FROM files WHERE doc_code='&PR-J-ZH 9006'").fetchone()["sha256"]
                 # Add rotated table annotations on page 1 (or page 2) for DR2
                 def _box(x: float, y: float) -> str:
                     return f"{x-5:.1f},{y-5:.1f},{x+5:.1f},{y+5:.1f}"
@@ -992,7 +992,7 @@ class TestProfilesAndReport(unittest.TestCase):
             outside_file = root / "secret_outside.txt"
             outside_file.write_text("do not open", encoding="utf-8")
 
-            mem = proj_dir / "01 - Docs" / "&PR-E-LB 7002_Rev.0.xlsx"
+            mem = proj_dir / "01 - Docs" / "&PR-E-LB 9002_Rev.0.xlsx"
             _make_xlsx(
                 mem,
                 {
@@ -1004,7 +1004,7 @@ class TestProfilesAndReport(unittest.TestCase):
                     ]
                 },
             )
-            pdf = proj_dir / "02 - Inst" / "&PR-J-ZH 8006_Rev.0.pdf"
+            pdf = proj_dir / "02 - Inst" / "&PR-J-ZH 9006_Rev.0.pdf"
             _make_pdf(
                 pdf,
                 ["Capa"],
@@ -1198,7 +1198,7 @@ class TestProfilesAndReport(unittest.TestCase):
             outside = root / "outside.xlsx"
             outside.write_bytes(b"secret")
 
-            mem_rel = "01 - Docs/&PR-E-LB 7002.xlsx"
+            mem_rel = "01 - Docs/&PR-E-LB 9002.xlsx"
             mem = proj_dir / mem_rel
             _make_xlsx(
                 mem,
@@ -1209,7 +1209,7 @@ class TestProfilesAndReport(unittest.TestCase):
                     ]
                 },
             )
-            pdf_rel = "02 - Inst/&PR-J-ZH 8006_Rev.0.pdf"
+            pdf_rel = "02 - Inst/&PR-J-ZH 9006_Rev.0.pdf"
             _make_pdf(proj_dir / pdf_rel, ["Capa"], annots_page1=["DR2"])
 
             db_path = proj_dir / ".proj-index.sqlite"
@@ -1404,7 +1404,7 @@ class TestProfilesAndReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             proj_dir = root / "xlsx_exp_proj"
-            _make_pdf(proj_dir / "02 - Inst" / "&PR-J-ZH 8006_Rev.0.pdf", ["Capa"], annots_page1=["DR2"])
+            _make_pdf(proj_dir / "02 - Inst" / "&PR-J-ZH 9006_Rev.0.pdf", ["Capa"], annots_page1=["DR2"])
             db_path = proj_dir / ".proj-index.sqlite"
             index_project(str(proj_dir), str(db_path), workers=1)
             rep_dir = proj_dir / ".proj-reports" / "out"
@@ -1857,23 +1857,24 @@ class TestProfilesAndReport(unittest.TestCase):
 
 
 class TestHookupAudit(unittest.TestCase):
-    """Unit & integration tests for hookup.py (ZH 8001/8002/8006, gridline snap, fitting-vendor filter, Tubing & Mecanica)."""
+    """Unit & integration tests for declarative hook-up engine (hookup_spec / hookup_extract / hookup_audit)."""
+
+    _EXAMPLE_SPEC_PATH = Path(__file__).resolve().parent.parent / "src" / "proj_cli" / "profiles" / "hookup-example.json"
 
     @staticmethod
-    def _make_zh_pdf(
+    def _make_typical_pdf(
         path: Path,
         bom_rows: List[tuple],
         instruments: List[tuple],
         notes: List[str],
         with_gridlines: bool = True,
     ) -> None:
-        """Create a synthetic 2-page ZH 8001/8002 PDF (1200x800) with CAD gridlines and SHX annots."""
+        """Create a synthetic 2-page process/pneumatic typical PDF (1200x800) with CAD gridlines and SHX annots."""
         path.parent.mkdir(parents=True, exist_ok=True)
         doc = pymupdf.open()
         doc.new_page(width=1200, height=800)  # Cover (p.1)
         pg = doc.new_page(width=1200, height=800)  # Typical sheet (p.2)
 
-        # Table headers
         pg.add_freetext_annot(pymupdf.Rect(745, 60, 775, 74), "ITEM")
         pg.add_freetext_annot(pymupdf.Rect(750, 395, 830, 409), "INSTRUMENTO")
         pg.add_freetext_annot(pymupdf.Rect(834, 395, 910, 409), "VALVULA")
@@ -1891,7 +1892,6 @@ class TestHookupAudit(unittest.TestCase):
 
         for idx, (ino, dim, desc, cod, parc, ger) in enumerate(bom_rows):
             ya = y_top + idx * row_h + 4.0
-            # Deliberately give tall rect (+20pt) so gridline snapping is proven to clamp & avoid overlap
             pg.add_freetext_annot(pymupdf.Rect(748, ya, 764, ya + 14), str(ino))
             if dim:
                 pg.add_freetext_annot(pymupdf.Rect(772, ya, 820, ya + 20), dim)
@@ -1900,7 +1900,6 @@ class TestHookupAudit(unittest.TestCase):
                 pg.add_freetext_annot(pymupdf.Rect(1008, ya, 1085, ya + 14), cod)
             if parc:
                 pg.add_freetext_annot(pymupdf.Rect(1092, ya, 1122, ya + 14), parc)
-            # Extend beyond 1161.6 to prove snapping clamps x1 to tbl_x1 - 0.5
             pg.add_freetext_annot(pymupdf.Rect(1128, ya, 1180, ya + 14), ger)
 
         for idx, (tag, loc, pid, obs) in enumerate(instruments):
@@ -1921,36 +1920,33 @@ class TestHookupAudit(unittest.TestCase):
         doc.close()
 
     @staticmethod
-    def _make_zh8006_pdf(path: Path) -> None:
-        """Create a synthetic 2-page ZH 8006 electrical typical PDF (portrait 620x840)."""
+    def _make_elec_typical_pdf(path: Path) -> None:
+        """Create a synthetic 2-page electrical typical PDF (portrait 620x840)."""
         path.parent.mkdir(parents=True, exist_ok=True)
         doc = pymupdf.open()
-        doc.new_page(width=620, height=840)  # Cover
+        doc.new_page(width=620, height=840)
         pg = doc.new_page(width=620, height=840)
 
-        pg.add_freetext_annot(pymupdf.Rect(120, 30, 480, 50), "TIPICO ELETRICO TRANSMISSOR")
-        # Instrument table (x: 325..595)
-        pg.add_freetext_annot(pymupdf.Rect(335, 110, 390, 122), "PT-800")
-        pg.add_freetext_annot(pymupdf.Rect(405, 110, 510, 122), "VPSA#1")
-        pg.add_freetext_annot(pymupdf.Rect(540, 110, 585, 122), "FP-101")
+        pg.add_freetext_annot(pymupdf.Rect(120, 30, 480, 50), "ELECTRICAL TRANSMITTER TYPICAL")
+        pg.add_freetext_annot(pymupdf.Rect(335, 110, 390, 122), "PT-100")
+        pg.add_freetext_annot(pymupdf.Rect(405, 110, 510, 122), "UNIT-A")
+        pg.add_freetext_annot(pymupdf.Rect(540, 110, 585, 122), "PID-101")
 
-        # BOM gridlines (380..565, width > 400)
         for yl in (460.0, 482.0, 504.0):
             pg.draw_line(pymupdf.Point(65.0, yl), pymupdf.Point(580.0, yl))
         pg.add_freetext_annot(pymupdf.Rect(70, 534, 95, 546), "ITEM")
-        # BOM row 1 between y=482..504
         pg.add_freetext_annot(pymupdf.Rect(72, 487, 90, 499), "1")
         pg.add_freetext_annot(pymupdf.Rect(110, 487, 170, 499), '3/4"')
-        pg.add_freetext_annot(pymupdf.Rect(190, 487, 390, 499), "PRENSA CABO INOX")
-        pg.add_freetext_annot(pymupdf.Rect(490, 487, 535, 499), "PC-34")
-        pg.add_freetext_annot(pymupdf.Rect(545, 487, 575, 499), "2 pç")
+        pg.add_freetext_annot(pymupdf.Rect(190, 487, 390, 499), "CABLE GLAND SS316")
+        pg.add_freetext_annot(pymupdf.Rect(490, 487, 535, 499), "CG-34")
+        pg.add_freetext_annot(pymupdf.Rect(545, 487, 575, 499), "2 ea")
 
         doc.save(str(path))
         doc.close()
 
     @staticmethod
-    def _make_solo_quote_pdf(path: Path, rows: List[tuple], header_text: str = "PROPOSTA FITTINGS") -> None:
-        """Create a synthetic fitting-vendor quote PDF with horizontal table lines and text words."""
+    def _make_quote_pdf(path: Path, rows: List[tuple], header_text: str = "SUPPLIER FITTINGS QUOTE") -> None:
+        """Create a synthetic supplier quote PDF with horizontal table lines and text words."""
         path.parent.mkdir(parents=True, exist_ok=True)
         doc = pymupdf.open()
         pg = doc.new_page(width=595, height=842)
@@ -1972,81 +1968,88 @@ class TestHookupAudit(unittest.TestCase):
         doc.save(str(path))
         doc.close()
 
-    def test_hookup_helpers_tag_expansion_codes_and_areas(self) -> None:
+    def test_hookup_helpers_with_declarative_example_spec(self) -> None:
         from proj_cli.hookup import (
-            _canonical_bom_key,
-            _expand_tag_keys,
-            _infer_area_from_locacao,
-            _norm_code,
+            canonical_bom_key,
+            expand_tag_keys,
+            infer_area_from_location,
+            load_hookup_spec,
+            norm_code,
         )
 
-        self.assertEqual(_expand_tag_keys("PT/FT-800"), ["PT800", "FT800"])
-        self.assertEqual(_expand_tag_keys("2 QY-2800"), ["QY2800"])
-        self.assertEqual(_expand_tag_keys("-"), [])
+        spec = load_hookup_spec(self._EXAMPLE_SPEC_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
 
-        self.assertEqual(_norm_code("SS-810-8-O2"), "SS-810-1-8")
-        self.assertEqual(_norm_code("SS-43S4-SC11"), "SS-43GS4")
-        self.assertEqual(_norm_code("THT-3R60-6.35-0.89-O2"), 'TUBING 1/4" x 0.035" (0.89mm)')
+        self.assertEqual(expand_tag_keys("PT/FT-100"), ["PT100", "FT100"])
+        self.assertEqual(expand_tag_keys("2 QY-200"), ["QY200"])
+        self.assertEqual(expand_tag_keys("-"), [])
+
+        # Declarative equivalences & suffix stripping come solely from JSON spec
+        self.assertEqual(norm_code("FTG-12-8-CLEAN", spec), "FTG-12-1-8")
+        self.assertEqual(norm_code("VLV-25-ALT-SC", spec), "VLV-25-STD")
+        self.assertEqual(norm_code("TUB-06-089-CLEAN", spec), 'TUBING 1/4" x 0.035" (0.89mm)')
+        # Without spec, no project-specific aliasing occurs
+        self.assertEqual(norm_code("FTG-12-8-CLEAN"), "FTG-12-8-CLEAN")
 
         self.assertEqual(
-            _canonical_bom_key("&PR-J-ZH 8001", 2, "CONECTOR MACHO", '1/2"', "SS-810-8"),
-            "SS-810-1-8 [PNEUM]",
+            canonical_bom_key("TYP-9001", 2, "MALE CONNECTOR", '1/2"', "FTG-12-8", spec=spec, doc_id="TYP-PNEUM"),
+            "FTG-12-1-8 [PNEUM]",
         )
         self.assertEqual(
-            _canonical_bom_key("&PR-J-ZH 8002", 3, "CONECTOR MACHO", '1/2"', "SS-810-8"),
-            "SS-810-1-8",
+            canonical_bom_key("TYP-9002", 3, "MALE CONNECTOR", '1/2"', "FTG-12-8", spec=spec, doc_id="TYP-PROC"),
+            "FTG-12-1-8",
         )
         self.assertEqual(
-            _canonical_bom_key("&PR-J-ZH 8001", 2, "TUBING INOX", '1/2" x 0,049"', ""),
+            canonical_bom_key("TYP-9001", 2, "TUBING 316L", '1/2" x 0.049"', "", spec=spec, doc_id="TYP-PNEUM"),
             'TUBING 1/2" x 0.049" (1.24mm) [PNEUM]',
         )
         self.assertEqual(
-            _canonical_bom_key("&PR-J-ZH 8002", 4, "MANIFOLD 3 VIAS", '1/2"', "P/CLIENT"),
+            canonical_bom_key("TYP-9002", 4, "3-VALVE MANIFOLD", '1/2"', "BY_CLIENT", spec=spec, doc_id="TYP-PROC"),
             "BY_CLIENT",
         )
         self.assertEqual(
-            _canonical_bom_key("&PR-J-ZH 8002", 12, "MANGUEIRA HIDRAULICA", '1 1/2"', ""),
-            "MANG-SAE100R3-1.5-3M",
+            canonical_bom_key("TYP-9002", 12, "HYDRAULIC HOSE", '1 1/2"', "", spec=spec, doc_id="TYP-PROC"),
+            "HOSE-1.5-3M",
         )
 
-        self.assertEqual(_infer_area_from_locacao("VPSA#1", "PT-800")[0], "612")
-        self.assertEqual(_infer_area_from_locacao("VPSA#2", "QY-2800")[0], "613")
-        self.assertEqual(_infer_area_from_locacao("VPSA#3", "PT-3800")[0], "614")
-        self.assertEqual(_infer_area_from_locacao("TC-1610", "LT-1610")[0], "610")
-        self.assertEqual(_infer_area_from_locacao("SALA DE CONTROLE", "")[0], "510")
+        self.assertEqual(infer_area_from_location("UNIT-A", "PT-100", spec=spec)[0], "100")
+        self.assertEqual(infer_area_from_location("TANK-200", "LT-200", spec=spec)[0], "200")
+        self.assertEqual(infer_area_from_location("CONTROL ROOM", "", spec=spec)[0], "300")
+        self.assertEqual(infer_area_from_location("UNIT-A", "PT-100"), ("", ""))
 
-    def test_zh_pdf_cad_gridline_snap_and_non_overlapping_boxes(self) -> None:
-        from proj_cli.hookup import _parse_zh_pdf
+    def test_typical_pdf_cad_gridline_snap_and_non_overlapping_boxes(self) -> None:
+        from proj_cli.hookup import load_hookup_spec, parse_typical_pdf
+
+        spec = load_hookup_spec(self._EXAMPLE_SPEC_PATH)
+        assert spec is not None
 
         with tempfile.TemporaryDirectory() as td:
-            pdf_path = Path(td) / "&PR-J-ZH 8002_Rev.0.pdf"
-            self._make_zh_pdf(
+            pdf_path = Path(td) / "TYP-9002_Rev.0.pdf"
+            self._make_typical_pdf(
                 pdf_path,
                 bom_rows=[
-                    (1, '1/2"', "CONECTOR MACHO INOX", "SS-810-8", "2 pç", "157 pç"),
-                    (2, '1/2"', "VALVULA ESFERA MONOBLOCO", "SS-45S8", "1 pç", "63 pç"),
+                    (1, '1/2"', "MALE CONNECTOR SS316", "FTG-12-8", "2 ea", "40 ea"),
+                    (2, '1/2"', "BALL VALVE SS316", "VLV-25-ALT", "1 ea", "16 ea"),
                 ],
-                instruments=[
-                    ("PT/FT-800", "VPSA#1", "FP-101", ""),
-                ],
-                notes=["LIMPEZA P/ O2 CONFORME SPEC-O2-01"],
+                instruments=[("PT/FT-100", "UNIT-A", "PID-101", "")],
+                notes=["REQUIRES CLEAN SERVICE SPEC-CLEAN-01"],
                 with_gridlines=True,
             )
 
-            pages = _parse_zh_pdf(str(pdf_path), "&PR-J-ZH 8002_Rev.0.pdf", "&PR-J-ZH 8002")
+            pages = parse_typical_pdf(str(pdf_path), "TYP-9002_Rev.0.pdf", "TYP-9002", spec=spec, doc_id="TYP-PROC")
             self.assertEqual(len(pages), 1)
             pg0 = pages[0]
-            self.assertTrue(pg0["o2Req"])
+            self.assertTrue(pg0["specialService"])
             self.assertEqual(len(pg0["bom"]), 2)
 
             b0, b1 = pg0["bom"][0], pg0["bom"][1]
-            self.assertEqual(b0["key"], "SS-810-1-8")
-            self.assertEqual(b0["qty"], 157.0)
+            self.assertEqual(b0["key"], "FTG-12-1-8")
+            self.assertEqual(b0["qty"], 40.0)
             self.assertEqual(b0["unit"], "pç")
-            self.assertEqual(b1["key"], "SS-45S8")
-            self.assertEqual(b1["qty"], 63.0)
+            self.assertEqual(b1["key"], "VLV-25-STD")
+            self.assertEqual(b1["qty"], 16.0)
 
-            # Verify exact CAD gridline snap: y0..y1 inset by 0.6pt, x0..x1 inset by 0.5pt, zero overlap
             x0_0, y0_0, x1_0, y1_0 = [float(v) for v in b0["bbox"].split(",")]
             x0_1, y0_1, x1_1, y1_1 = [float(v) for v in b1["bbox"].split(",")]
             self.assertAlmostEqual(y0_0, 80.6, places=1)
@@ -2059,61 +2062,45 @@ class TestHookupAudit(unittest.TestCase):
             self.assertIsNotNone(b0["normBbox"])
             self.assertLess(b0["normBbox"][3], b1["normBbox"][1])
 
-    def test_build_hookup_audit_vendor_filter_and_tubing_mecanica_report(self) -> None:
+    def test_build_hookup_audit_declarative_profile_auto_catalog_and_report(self) -> None:
         import re
         import subprocess
         from proj_cli.hookup import build_hookup_audit
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            # 1) Project without ZH docs returns None
-            empty_dir = root / "no_zh_proj"
-            _make_pdf(empty_dir / "01 - Geral" / "doc.pdf", ["Hello"])
-            empty_db = empty_dir / ".proj-index.sqlite"
-            index_project(str(empty_dir), str(empty_db), workers=1)
-            conn_empty = connect_db(str(empty_db))
-            try:
-                self.assertIsNone(build_hookup_audit(conn_empty, str(empty_dir)))
-            finally:
-                conn_empty.close()
-
-            # 2) Full hookup project with ZH 8001, ZH 8002, ZH 8006 + decoy SOLO PDF + real fitting-vendor SOLO PDF
             proj_dir = root / "hookup_proj"
-            self._make_zh_pdf(
-                proj_dir / "05. INSTRUMENTACAO" / "&PR-J-ZH 8002_Rev.0.pdf",
+            self._make_typical_pdf(
+                proj_dir / "05. INSTRUMENTATION" / "TYP-9002_Rev.0.pdf",
                 bom_rows=[
-                    (1, '1/2"', "CONECTOR MACHO", "SS-810-8", "2 pç", "157 pç"),
-                    (2, '1/4"', "CONECTOR MACHO", "SS-400-1-4", "2 pç", "18 pç"),
-                    (3, '1/2"', "VALVULA ESFERA", "SS-45S8", "1 pç", "63 pç"),
+                    (1, '1/2"', "MALE CONNECTOR", "FTG-12-8", "2 ea", "40 ea"),
+                    (2, '1/4"', "MALE CONNECTOR", "FTG-06-1-4", "2 ea", "12 ea"),
                 ],
-                instruments=[("PT/FT-800", "VPSA#1", "FP-101", "")],
-                notes=["LIMPEZA P/ O2 CONFORME SPEC-O2-01"],
+                instruments=[("PT/FT-100", "UNIT-A", "PID-101", "")],
+                notes=["REQUIRES CLEAN SERVICE"],
             )
-            self._make_zh_pdf(
-                proj_dir / "05. INSTRUMENTACAO" / "&PR-J-ZH 8001_Rev.0.pdf",
+            self._make_typical_pdf(
+                proj_dir / "05. INSTRUMENTATION" / "TYP-9001_Rev.0.pdf",
                 bom_rows=[
-                    (1, '1/2"', "CONECTOR MACHO", "SS-810-8", "1 pç", "33 pç"),
-                    (2, '1/2" x 0,049"', "TUBING INOX 316", "", "5 m", "90 m"),
+                    (1, '1/2"', "MALE CONNECTOR", "FTG-12-8", "1 ea", "18 ea"),
                 ],
-                instruments=[("PV-1640A", "TC-1640", "FP-201", "")],
-                notes=["AR DE INSTRUMENTO"],
+                instruments=[("PV-200A", "TANK-200", "PID-201", "")],
+                notes=["INSTRUMENT AIR"],
             )
-            self._make_zh8006_pdf(proj_dir / "05. INSTRUMENTACAO" / "&PR-J-ZH 8006_Rev.0.pdf")
+            self._make_elec_typical_pdf(proj_dir / "05. INSTRUMENTATION" / "TYP-9006_Rev.0.pdf")
 
-            # Decoy *SOLO*.pdf (alphabetically first) — transformer quote without fitting-vendor codes
+            # Decoy quote alphabetically first — contentMatchRegex must reject it
             _make_pdf(
-                proj_dir / "02 - Cotacoes e Materiais" / "Cotacoes" / "001_TRANSFORMADOR_SOLO.pdf",
-                ["COTACAO TRANSFORMADOR A SECO 1500kVA MONTAGEM SOLO"],
+                proj_dir / "02 - Quotes" / "001_TRANSFORMER_QUOTE.pdf",
+                ["COMMERCIAL QUOTE DRY TRANSFORMER 1500kVA"],
             )
-            # Real fitting-vendor quote PDF
-            self._make_solo_quote_pdf(
-                proj_dir / "02 - Cotacoes e Materiais" / "Cotacoes" / "20260101_VENDOR_FITTINGS.pdf",
+            self._make_quote_pdf(
+                proj_dir / "02 - Quotes" / "20260101_FITTINGS_QUOTE.pdf",
                 rows=[
-                    (1, "SS-810-1-8-O2", "CONECTOR MACHO 1/2", "157"),
-                    (2, "SS-400-1-4-O2", "CONECTOR MACHO 1/4", "36"),
-                    (3, "SS-45S8-SC11", "VALVULA ESFERA 1/2", "63"),
+                    (1, "FTG-12-1-8-CLEAN", "MALE CONNECTOR 1/2", "40"),
+                    (2, "FTG-06-1-4-CLEAN", "MALE CONNECTOR 1/4", "24"),
                 ],
-                header_text="PROPOSTA COMERCIAL FITTINGS - TUBING E CONEXOES",
+                header_text="FITTINGS AND TUBING QUOTE FTG-12 FTG-06",
             )
 
             db_path = proj_dir / ".proj-index.sqlite"
@@ -2121,83 +2108,96 @@ class TestHookupAudit(unittest.TestCase):
             rep_dir = proj_dir / ".proj-reports" / "out"
             conn = connect_db(str(db_path))
             try:
-                audit = build_hookup_audit(conn, str(proj_dir))
+                # 1) Without declarative spec, build_hookup_audit returns None (no hidden project rules)
+                self.assertIsNone(build_hookup_audit(conn, str(proj_dir)))
+
+                # 2) Explicit JSON spec (--hookup-spec)
+                audit = build_hookup_audit(conn, str(proj_dir), spec=self._EXAMPLE_SPEC_PATH)
                 self.assertIsNotNone(audit)
                 assert audit is not None
 
-                # fitting-vendor content filter must reject 001_TRANSFORMADOR_SOLO.pdf and select 20260101_VENDOR_FITTINGS.pdf
-                self.assertIn("20260101_VENDOR_FITTINGS.pdf", audit["summary"]["vendorQuoteRelPath"])
-                self.assertNotIn("001_TRANSFORMADOR_SOLO.pdf", audit["summary"]["vendorQuoteRelPath"])
-                self.assertEqual(audit["summary"]["totalItems"], 44)
+                self.assertIn("20260101_FITTINGS_QUOTE.pdf", audit["summary"]["vendorQuoteRelPath"])
+                self.assertNotIn("001_TRANSFORMER_QUOTE.pdf", audit["summary"]["vendorQuoteRelPath"])
+                self.assertEqual(audit["summary"]["totalItems"], 5)
 
                 by_key = {it["key"]: it for it in audit["items"]}
-                # Exact match -> OK
-                self.assertEqual(by_key["SS-810-1-8"]["qtdZh"], 157.0)
-                self.assertEqual(by_key["SS-810-1-8"]["qtdSolo"], 157.0)
-                self.assertEqual(by_key["SS-810-1-8"]["delta"], 0.0)
-                self.assertEqual(by_key["SS-810-1-8"]["status"], "OK")
-                # Solo overquoted 36 vs 18 -> A_MAIS
-                self.assertEqual(by_key["SS-400-1-4"]["qtdZh"], 18.0)
-                self.assertEqual(by_key["SS-400-1-4"]["qtdSolo"], 36.0)
-                self.assertEqual(by_key["SS-400-1-4"]["delta"], 18.0)
-                self.assertEqual(by_key["SS-400-1-4"]["status"], "A_MAIS")
-                # ZH 8001 pneumatic omitted in Solo -> FALTANDO
-                self.assertEqual(by_key["SS-810-1-8 [PNEUM]"]["qtdZh"], 33.0)
-                self.assertEqual(by_key["SS-810-1-8 [PNEUM]"]["qtdSolo"], 0.0)
-                self.assertEqual(by_key["SS-810-1-8 [PNEUM]"]["status"], "FALTANDO")
-                # Forced statuses preserved
+                self.assertEqual(by_key["FTG-12-1-8"]["qtdTypical"], 40.0)
+                self.assertEqual(by_key["FTG-12-1-8"]["qtdQuoted"], 40.0)
+                self.assertEqual(by_key["FTG-12-1-8"]["delta"], 0.0)
+                self.assertEqual(by_key["FTG-12-1-8"]["status"], "OK")
+
+                self.assertEqual(by_key["FTG-06-1-4"]["qtdTypical"], 12.0)
+                self.assertEqual(by_key["FTG-06-1-4"]["qtdQuoted"], 24.0)
+                self.assertEqual(by_key["FTG-06-1-4"]["delta"], 12.0)
+                self.assertEqual(by_key["FTG-06-1-4"]["status"], "A_MAIS")
+
+                self.assertEqual(by_key["FTG-12-1-8 [PNEUM]"]["qtdTypical"], 18.0)
+                self.assertEqual(by_key["FTG-12-1-8 [PNEUM]"]["qtdQuoted"], 0.0)
+                self.assertEqual(by_key["FTG-12-1-8 [PNEUM]"]["status"], "FALTANDO")
+
                 self.assertEqual(by_key["BY_CLIENT"]["status"], "OWNER")
-                self.assertEqual(by_key["SS-810-1-4"]["status"], "ERRO_ZH")
+                self.assertEqual(by_key['TUBING 1/4" x 0.035" (0.89mm)']["status"], "FORA_SPEC")
 
-                # Sensor dossier combines Processo (ZH 8002) + Eletrico (ZH 8006) for PT-800
+                # 3) Profile with embedded 'hookup' section + omitted catalog synthesizes items automatically
+                minimal_profile = json.loads(self._EXAMPLE_SPEC_PATH.read_text(encoding="utf-8"))
+                minimal_profile["catalog"] = []
+                prof_audit = build_hookup_audit(conn, str(proj_dir), profile={"hookup": minimal_profile})
+                self.assertIsNotNone(prof_audit)
+                assert prof_audit is not None
+                self.assertEqual(prof_audit["summary"]["totalItems"], 3)
+
                 sd = audit["sensorDossier"]
-                self.assertIn("PT800", sd)
-                self.assertIn("FT800", sd)
-                self.assertTrue(sd["PT800"]["o2Clean"])
-                self.assertEqual(sd["PT800"]["areaCode"], "612")
-                kinds = {t["kind"] for t in sd["PT800"]["typicals"]}
-                self.assertIn("Processo", kinds)
-                self.assertIn("Elétrico", kinds)
+                self.assertIn("PT100", sd)
+                self.assertIn("FT100", sd)
+                self.assertTrue(sd["PT100"]["specialService"])
+                self.assertEqual(sd["PT100"]["areaCode"], "100")
+                kinds = {t["kind"] for t in sd["PT100"]["typicals"]}
+                self.assertIn("Process", kinds)
+                self.assertIn("Electrical", kinds)
 
-                # 2D docs grouped under 03 · Típicos & Cotação
                 p2d_codes = {d["doc_code"] for d in audit["p2dDocs"]}
-                self.assertIn("&PR-J-ZH 8001", p2d_codes)
-                self.assertIn("&PR-J-ZH 8002", p2d_codes)
-                self.assertIn("&PR-J-ZH 8006", p2d_codes)
-                self.assertIn("COTAÇÃO (Tubing)", p2d_codes)
+                self.assertTrue(any("TYP-9001" in c for c in p2d_codes))
+                self.assertTrue(any("TYP-9002" in c for c in p2d_codes))
+                self.assertTrue(any("TYP-9006" in c for c in p2d_codes))
+                self.assertIn("QUOTE (Tubing)", p2d_codes)
                 for d in audit["p2dDocs"]:
-                    self.assertEqual(d["p2dGroup"], "03 · Típicos & Cotação (Tubing / Hook-up)")
-
-                # Full report generation with crops renders Tubing & Mecânica tab + 2D folder
-                generate_report(
-                    conn,
-                    str(rep_dir),
-                    formats=("json", "html"),
-                    profile_name="iec-61355",
-                    scope=None,
-                    with_crops=True,
-                    max_crops=10,
-                )
+                    self.assertEqual(d["p2dGroup"], "03 · Hook-up Typicals & Quote")
             finally:
                 conn.close()
 
+            # 4) Full CLI `report --hookup-spec` integration
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli_main([
+                    "report",
+                    str(proj_dir),
+                    "--hookup-spec",
+                    str(self._EXAMPLE_SPEC_PATH),
+                    "--format",
+                    "json,html",
+                    "--out-dir",
+                    str(rep_dir),
+                    "--with-crops",
+                    "--max-crops",
+                    "10",
+                ])
+            self.assertEqual(rc, 0)
             model = json.loads((rep_dir / "report_model.json").read_text(encoding="utf-8"))
             self.assertIn("hookupAudit", model)
+            self.assertIsNotNone(model["hookupAudit"])
             self.assertGreaterEqual(len(model["hookupAudit"].get("p2dAreas", [])), 4)
 
             html_text = (rep_dir / "report.html").read_text(encoding="utf-8")
             for needle in (
                 'data-mode="hookup"',
-                "Tubing &amp; Mecânica",
                 "exportHkBtn",
-                "Tubing_Mecanica",
+                "Hookup_Audit",
                 "renderSensorDossierHtml",
-                "Origem, Aplicação &amp; Justificativa",
-                "03 · Típicos & Cotação",
+                "Special Clean Service",
+                "03 · Hook-up Typicals & Quote",
             ):
                 self.assertIn(needle, html_text)
 
-            # Verify generated JS has zero syntax errors when node is available (skip application/json data script)
             if shutil.which("node"):
                 scripts = re.findall(r"<script>(.*?)</script>", html_text, flags=re.S)
                 self.assertTrue(scripts)
@@ -2221,9 +2221,9 @@ class TestDiffRev(unittest.TestCase):
                 ["Area 8003"],
                 annots_page1=["PIT-101", "JB-6550"],
             )
-            _make_pdf(rev0 / "&PR-J-ZH 8001_Rev.0.pdf", ["Tipico fixo"])
+            _make_pdf(rev0 / "&PR-J-ZH 9001_Rev.0.pdf", ["Tipico fixo"])
             _make_xlsx(
-                rev0 / "&PR-E-LB 7002_Rev.0.xlsx",
+                rev0 / "&PR-E-LB 9002_Rev.0.xlsx",
                 {
                     "Lista": [
                         ["ITEM", "AGRUPAMENTO", "CÓD. ENG.", "DESCRIÇÃO"],
@@ -2244,7 +2244,7 @@ class TestDiffRev(unittest.TestCase):
             )
 
             # --- Rev 1 ---
-            # 8002 removed; 8003 changed (Rev.1, 2 pages, extra annot); 8004 added; ZH 8001 unchanged (exact copy)
+            # 8002 removed; 8003 changed (Rev.1, 2 pages, extra annot); 8004 added; ZH 9001 unchanged (exact copy)
             _make_pdf(
                 rev1 / "&PR-J-ZC 8003_Rev.1.pdf",
                 ["Area 8003 Rev 1", "Sheet 2"],
@@ -2255,9 +2255,9 @@ class TestDiffRev(unittest.TestCase):
                 ["Area 8004 PIT-101"],
                 annots_page1=["CSUV301A"],
             )
-            shutil.copy2(rev0 / "&PR-J-ZH 8001_Rev.0.pdf", rev1 / "&PR-J-ZH 8001_Rev.0.pdf")
+            shutil.copy2(rev0 / "&PR-J-ZH 9001_Rev.0.pdf", rev1 / "&PR-J-ZH 9001_Rev.0.pdf")
             _make_xlsx(
-                rev1 / "&PR-E-LB 7002_Rev.1.xlsx",
+                rev1 / "&PR-E-LB 9002_Rev.1.xlsx",
                 {
                     "Lista": [
                         ["ITEM", "AGRUPAMENTO", "CÓD. ENG.", "DESCRIÇÃO"],

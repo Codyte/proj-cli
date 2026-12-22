@@ -1,6 +1,6 @@
 ﻿param(
     [string]$OutDir = '',
-    [string]$Version = '0.1.0',
+    [string]$Version = '0.3.0',
     [string]$EmbeddedPythonDir = '',
     [switch]$DownloadEmbeddedPython,
     [string]$PythonVersion = '3.12.10'

@@ -65,13 +65,41 @@ proj diff-rev ./revA ./revB --only drawings,tags,bom
 # Audit PLC I/O manifest against indexed engineering documents
 proj io-audit --manifest ./io-manifest.json --dir ./my-project
 
-# Generate offline 3-pane HTML + Markdown + CSV + JSON report
-proj report ./my-project --format md,csv,html,json --out-dir ./out-report
+# Generate offline 3-pane HTML + Markdown + CSV + JSON report with 2D Explorer crops
+proj report ./my-project --format md,csv,html,json --with-crops --out-dir ./out-report
 proj open ./out-report/report.html
 
 # Crop a drawing region around a matched text or bbox
 proj crop ./drawing.pdf --page 1 --match "PT-101" --pad 120 --dpi 200 --out ./crop.png
 ```
+
+## Offline 2D Explorer (Explorador 2D Offline — `proj report --with-crops`)
+
+`proj report --with-crops` generates a 100% offline, single-folder interactive `report.html` bundle with zero cloud uploads:
+
+- **Navigable SHX 2D Sheets:** pan/zoom vector-plotted PDFs (including AutoCAD SHX `pdf_annot` callouts) with clickable hotspots linked to BOM items, tags, cross-sheet references, and optional profile-driven keyplan links (`profile["keyplan"]`).
+- **Automatic BOM & Detail Crops:** snaps evidence bounding boxes directly to CAD table gridlines (`--with-crops --max-crops 120`) and renders tight PNG crops beside every traced tag and discrepancy.
+- **Client-Side Excel Export:** export filtered BOM, quantified material, and hook-up reconciliation tables directly to `.xlsx` in the browser.
+- **Declarative `--hookup-spec` Audits:** reconcile tubing/hook-up typical PDFs against supplier quotes using a project-external JSON spec — zero hardcoded project or client rules. See the 100% synthetic schema example in [`src/proj_cli/profiles/hookup-example.json`](src/proj_cli/profiles/hookup-example.json).
+
+Synthetic end-to-end example:
+
+```powershell
+# 1. Index a synthetic multi-discipline folder
+proj index ./sample-plant --profile auto
+
+# 2. Generate Offline 2D Explorer with declarative hook-up audit & PNG crops
+proj report ./sample-plant `
+  --hookup-spec ./src/proj_cli/profiles/hookup-example.json `
+  --format md,csv,html,json `
+  --with-crops --max-crops 60 `
+  --out-dir ./sample-plant/.proj-reports/all
+
+# 3. Serve locally (127.0.0.1) so PDF/Excel evidence links open natively
+proj open ./sample-plant/.proj-reports/all/report.html
+```
+
+Part of the START engineering CLI ecosystem: explore the full cross-discipline workflow at [startautomation.com.br/ecossistema/](https://startautomation.com.br/ecossistema/) and install/update all CLIs via [Codyte CLI](https://startautomation.com.br/codyte/).
 
 ## Commands
 
@@ -88,7 +116,7 @@ proj crop ./drawing.pdf --page 1 --match "PT-101" --pad 120 --dpi 200 --out ./cr
 | `proj bom audit <file>` | Audit BOM items against indexed project documents |
 | `proj diff-rev <base> <target>` | Compare two indexed revisions (DBs, dirs, snapshots, or emissions) |
 | `proj io-audit --manifest <json>` | Cross-check indexed docs against `io-manifest/v1` |
-| `proj report [dir]` | Generate `report.md`, CSVs, offline 3-pane `report.html`, and `report_model.json` |
+| `proj report [dir]` | Generate `report.md`, CSVs, offline 3-pane `report.html` (`--with-crops`, `--hookup-spec`), and `report_model.json` |
 | `proj open <report.html\|dir>` | Serve `report.html` locally on `127.0.0.1` |
 | `proj crop <pdf>` | Render a high-DPI PNG crop around `--match` or `--bbox` |
 

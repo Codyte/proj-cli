@@ -154,10 +154,11 @@ def _discover_catalog_path(
         full = os.path.join(proj_dir, r["rel_path"])
         if not os.path.exists(long_path(full)):
             continue
+        excl_pats = [str(p).lower() for p in (profile.get("catalogExcludePatterns") or []) if str(p).strip()]
         score = (
             int(r["is_latest"]),
             ext_rank.get(r["ext"].lower(), 0),
-            1 if "7002" in (r["doc_code"] or r["rel_path"]) else 0,
+            1 if (excl_pats and any(p in (r["doc_code"] or r["rel_path"]).lower() for p in excl_pats)) else 0,
             int(r["source_rank"] or 0),
             float(r["rev_num"] if r["rev_num"] is not None else -1.0),
             int(r["emissao_rank"] or 0),
@@ -296,7 +297,7 @@ def build_report_model(
 
     scoped_shas = sorted(sha_to_rels.keys())
     doc_ref_citations: Dict[str, Set[str]] = {}
-    # Group inst_tag occurrences by normalized key (merging ES-8307 and ES8307)
+    # Group inst_tag occurrences by normalized key (merging ES-101 and ES101)
     tag_groups: Dict[str, Dict[str, Any]] = {}
 
     for sha_batch in _chunked(scoped_shas):
@@ -926,6 +927,7 @@ def _render_evidence_crops(
     max_crops: int = 120,
     pad: float = 110.0,
     dpi: int = 200,
+    profile: Optional[Dict[str, Any]] = None,
 ) -> List[str]:
     """Render unique PDF bbox crops once per PDF and attach cropRelPath to quantifiedBom + traceMatrix."""
     proj_dir = model["meta"]["projectDir"]
@@ -1213,7 +1215,7 @@ def _render_evidence_crops(
     prose_word_re = re.compile(r"^[A-ZÀ-ÿ]{2,}\.?$")
 
     def _is_prose_annot(txt: str) -> bool:
-        """True for multi-word description/note sentences (e.g. 'PAINEL DE SELAGEM DA BOMBA RM-1601A')."""
+        """True for multi-word description/note sentences (e.g. 'SEAL PANEL FOR PUMP PUMP-101A')."""
         s = (txt or "").strip()
         if len(s) < 20:
             return False
@@ -1504,76 +1506,100 @@ def _render_evidence_crops(
                     seen_centers.add(ctr)
                     hotspots.append(ex_spot)
 
-                # Detect PLANTA CHAVE area numbers (510, 511, 600, 610..614) in right-hand title block and link them
-                if "_keyplan_map" not in locals():
-                    _kp_suffix_to_num = {
-                        "1": "510", "2": "511", "3": "600", "4": "610",
-                        "5": "611", "6": "612", "7": "613", "8": "614",
-                    }
+                # Detect profile-configured keyplan (Planta Chave) area codes in title block and link them
+                if "_keyplan_cfg_loaded" not in locals():
+                    _keyplan_cfg_loaded = True
+                    _kp_prof_name = str((model.get("meta") or {}).get("profileUsed") or "auto")
+                    _kp_profile = profile if isinstance(profile, dict) else (load_profile(_kp_prof_name, conn) if conn is not None else {})
+                    _kp_cfg = _kp_profile.get("keyplan") if isinstance(_kp_profile.get("keyplan"), dict) else None
+                    _kp_suffix_to_num: Dict[str, str] = {}
+                    _kp_valid_areas: Set[str] = set()
+                    _kp_doc_re = None
+                    _kp_disc_re = None
+                    _kp_default_disc = ""
+                    _kp_bounds = (0.78, 0.54, 0.99, 0.88)
                     _keyplan_map: Dict[Tuple[str, str], Tuple[str, str, str]] = {}
-                    for _ar in model.get("areasSummary", []):
-                        _dc = (_ar.get("doc_code") or "").upper()
-                        _m_kp = re.search(r"&[A-Z]{2,4}-([EJ])-ZC\s*[78]00([1-8])\b", _dc)
-                        if _m_kp:
-                            _disc, _dig = _m_kp.group(1), _m_kp.group(2)
-                            _anum = _kp_suffix_to_num.get(_dig, "")
-                            if _anum:
-                                _keyplan_map[(_disc, _anum)] = (
-                                    _ar.get("rel_path", ""),
-                                    _ar.get("doc_code", ""),
-                                    _ar.get("doc_title", ""),
-                                )
-                _cur_dc = (area.get("doc_code") or "").upper()
-                _m_cur_d = re.search(r"&[A-Z]{2,4}-([EJ])-", _cur_dc)
-                _cur_disc = _m_cur_d.group(1) if _m_cur_d else "J"
-                _pg_kp = doc[pno - 1]
-                _kp_pw, _kp_ph = (_pg_kp.rect.width or 1.0), (_pg_kp.rect.height or 1.0)
-                _kp_rm = _pg_kp.rotation_matrix if _pg_kp.rotation else pymupdf.Matrix(1, 0, 0, 1, 0, 0)
-                _kp_seen: Set[str] = set()
-                _kp_cands: List[Tuple[str, pymupdf.Rect]] = []
-                for _w in _pg_kp.get_text("words"):
-                    if _w[4] in ("510", "511", "600", "610", "611", "612", "613", "614"):
-                        _wr = pymupdf.Rect(_w[0], _w[1], _w[2], _w[3])
-                        if _pg_kp.rotation:
-                            _wr = _wr * _kp_rm
-                        _kp_cands.append((_w[4], _wr))
-                if not _kp_cands:
-                    for _a in (_pg_kp.annots() or []):
-                        _ac = ((_a.info or {}).get("content") or "").strip()
-                        if _ac in ("510", "511", "600", "610", "611", "612", "613", "614"):
-                            _ar_rc = (_a.rect * _kp_rm) if _pg_kp.rotation else pymupdf.Rect(_a.rect)
-                            _kp_cands.append((_ac, _ar_rc))
-                for _anum, _krc in _kp_cands:
-                    if _anum in _kp_seen:
-                        continue
-                    _nx0 = (_krc.x0 - _pg_kp.rect.x0) / _kp_pw
-                    _ny0 = (_krc.y0 - _pg_kp.rect.y0) / _kp_ph
-                    _nx1 = (_krc.x1 - _pg_kp.rect.x0) / _kp_pw
-                    _ny1 = (_krc.y1 - _pg_kp.rect.y0) / _kp_ph
-                    # Planta Chave sits in the right-hand title block (x >= 0.78, y in 0.54..0.88)
-                    if not (0.78 <= _nx0 <= 0.99 and 0.54 <= _ny0 <= 0.88):
-                        continue
-                    _tgt = _keyplan_map.get((_cur_disc, _anum)) or _keyplan_map.get(("J", _anum))
-                    if not _tgt or not _tgt[0]:
-                        continue
-                    _kp_seen.add(_anum)
-                    _pad_x, _pad_y = 0.008, 0.006
-                    _kp_nb = [
-                        round(max(0.0, _nx0 - _pad_x), 5),
-                        round(max(0.0, _ny0 - _pad_y), 5),
-                        round(min(1.0, _nx1 + _pad_x), 5),
-                        round(min(1.0, _ny1 + _pad_y), 5),
-                    ]
-                    hotspots.append({
-                        "tag": f"ÁREA {_anum}",
-                        "kind": "keyplan",
-                        "status": "SECTION",
-                        "targetAreaRel": _tgt[0],
-                        "targetDocCode": _tgt[1],
-                        "meaning": f"Planta Chave · Abrir {_tgt[1]} ({_tgt[2]})",
-                        "normBbox": _kp_nb,
-                        "bbox": f"{_krc.x0:.1f},{_krc.y0:.1f},{_krc.x1:.1f},{_krc.y1:.1f}",
-                    })
+                    if _kp_cfg and isinstance(_kp_cfg.get("suffixToArea"), dict):
+                        _kp_suffix_to_num = {str(k): str(v) for k, v in _kp_cfg["suffixToArea"].items()}
+                        _kp_valid_areas = set(_kp_suffix_to_num.values())
+                        _kp_doc_pat = str(_kp_cfg.get("docCodeRegex") or "")
+                        _kp_disc_pat = str(_kp_cfg.get("disciplineRegex") or "")
+                        _kp_default_disc = str(_kp_cfg.get("defaultDiscipline") or "")
+                        if _kp_doc_pat:
+                            _kp_doc_re = re.compile(_kp_doc_pat, re.IGNORECASE)
+                        if _kp_disc_pat:
+                            _kp_disc_re = re.compile(_kp_disc_pat, re.IGNORECASE)
+                        _tb = _kp_cfg.get("titleBlockBounds")
+                        if isinstance(_tb, list) and len(_tb) == 4:
+                            _kp_bounds = (float(_tb[0]), float(_tb[1]), float(_tb[2]), float(_tb[3]))
+                        if _kp_doc_re:
+                            for _ar in model.get("areasSummary", []):
+                                _dc = (_ar.get("doc_code") or "").upper()
+                                _m_kp = _kp_doc_re.search(_dc)
+                                if not _m_kp:
+                                    continue
+                                if _m_kp.lastindex and _m_kp.lastindex >= 2:
+                                    _disc, _dig = _m_kp.group(1), _m_kp.group(2)
+                                else:
+                                    _disc, _dig = _kp_default_disc, _m_kp.group(1)
+                                _anum = _kp_suffix_to_num.get(_dig, "")
+                                if _anum:
+                                    _keyplan_map[(_disc, _anum)] = (
+                                        _ar.get("rel_path", ""),
+                                        _ar.get("doc_code", ""),
+                                        _ar.get("doc_title", ""),
+                                    )
+                if _kp_valid_areas and _keyplan_map:
+                    _cur_dc = (area.get("doc_code") or "").upper()
+                    _m_cur_d = _kp_disc_re.search(_cur_dc) if _kp_disc_re else None
+                    _cur_disc = _m_cur_d.group(1) if _m_cur_d else _kp_default_disc
+                    _pg_kp = doc[pno - 1]
+                    _kp_pw, _kp_ph = (_pg_kp.rect.width or 1.0), (_pg_kp.rect.height or 1.0)
+                    _kp_rm = _pg_kp.rotation_matrix if _pg_kp.rotation else pymupdf.Matrix(1, 0, 0, 1, 0, 0)
+                    _kp_seen: Set[str] = set()
+                    _kp_cands: List[Tuple[str, pymupdf.Rect]] = []
+                    for _w in _pg_kp.get_text("words"):
+                        if _w[4] in _kp_valid_areas:
+                            _wr = pymupdf.Rect(_w[0], _w[1], _w[2], _w[3])
+                            if _pg_kp.rotation:
+                                _wr = _wr * _kp_rm
+                            _kp_cands.append((_w[4], _wr))
+                    if not _kp_cands:
+                        for _a in (_pg_kp.annots() or []):
+                            _ac = ((_a.info or {}).get("content") or "").strip()
+                            if _ac in _kp_valid_areas:
+                                _ar_rc = (_a.rect * _kp_rm) if _pg_kp.rotation else pymupdf.Rect(_a.rect)
+                                _kp_cands.append((_ac, _ar_rc))
+                    for _anum, _krc in _kp_cands:
+                        if _anum in _kp_seen:
+                            continue
+                        _nx0 = (_krc.x0 - _pg_kp.rect.x0) / _kp_pw
+                        _ny0 = (_krc.y0 - _pg_kp.rect.y0) / _kp_ph
+                        _nx1 = (_krc.x1 - _pg_kp.rect.x0) / _kp_pw
+                        _ny1 = (_krc.y1 - _pg_kp.rect.y0) / _kp_ph
+                        if not (_kp_bounds[0] <= _nx0 <= _kp_bounds[2] and _kp_bounds[1] <= _ny0 <= _kp_bounds[3]):
+                            continue
+                        _tgt = _keyplan_map.get((_cur_disc, _anum)) or _keyplan_map.get((_kp_default_disc, _anum))
+                        if not _tgt or not _tgt[0]:
+                            continue
+                        _kp_seen.add(_anum)
+                        _pad_x, _pad_y = 0.008, 0.006
+                        _kp_nb = [
+                            round(max(0.0, _nx0 - _pad_x), 5),
+                            round(max(0.0, _ny0 - _pad_y), 5),
+                            round(min(1.0, _nx1 + _pad_x), 5),
+                            round(min(1.0, _ny1 + _pad_y), 5),
+                        ]
+                        hotspots.append({
+                            "tag": f"ÁREA {_anum}",
+                            "kind": "keyplan",
+                            "status": "SECTION",
+                            "targetAreaRel": _tgt[0],
+                            "targetDocCode": _tgt[1],
+                            "meaning": f"Planta Chave · Abrir {_tgt[1]} ({_tgt[2]})",
+                            "normBbox": _kp_nb,
+                            "bbox": f"{_krc.x0:.1f},{_krc.y0:.1f},{_krc.x1:.1f},{_krc.y1:.1f}",
+                        })
 
                 # Resolve numbered instrument balloons (e.g. (1)..(12) in CORTE F-F) via INSTRUMENTO | No. table
                 if "_balloon_map_by_area" not in locals():
@@ -2144,8 +2170,8 @@ def render_html(model: Dict[str, Any], out_dir: str) -> str:
   .mode-switch {{ display: flex; gap: 6px; }}
   .mode-btn {{ border: 1px solid #334155; background: #1e293b; color: #cbd5e1; border-radius: 8px; padding: 5px 11px; cursor: pointer; font-size: 12px; font-weight: 700; }}
   .mode-btn.active {{ background: #2563eb; border-color: #60a5fa; color: #fff; }}
-  .bom7002-view {{ flex: 1; display: none; grid-template-columns: 1fr 6px 420px; min-height: 0; }}
-  .bom7002-view.active {{ display: grid; }}
+  .bom-catalog-view {{ flex: 1; display: none; grid-template-columns: 1fr 6px 420px; min-height: 0; }}
+  .bom-catalog-view.active {{ display: grid; }}
   .hookup-view {{ flex: 1; display: none; grid-template-columns: 1fr 6px 430px; min-height: 0; }}
   .hookup-view.active {{ display: grid; }}
   .b-FALTANDO {{ background: #dc2626; }}
@@ -2158,7 +2184,7 @@ def render_html(model: Dict[str, Any], out_dir: str) -> str:
   .graph-view.active {{ display: grid; }}
   .plan2d-view {{ flex: 1; display: none; grid-template-columns: 280px 6px 1fr 6px 360px; min-height: 0; }}
   .plan2d-view.active {{ display: grid; }}
-  @media (max-width: 1100px) {{ .bom7002-view.active, .hookup-view.active, .graph-view.active, .plan2d-view.active {{ grid-template-columns: 1fr; height: auto; }} }}
+  @media (max-width: 1100px) {{ .bom-catalog-view.active, .hookup-view.active, .graph-view.active, .plan2d-view.active {{ grid-template-columns: 1fr; height: auto; }} }}
   .p2d-active-pill {{ font-size: 12px; font-weight: 700; color: #0f172a; background: #e0f2fe; border: 1px solid #93c5fd; border-radius: 6px; padding: 4px 9px; white-space: nowrap; }}
   .p2d-doc-sub {{ font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; display: block; margin-top: 1px; font-weight: 400; }}
   .p2d-viewport {{ flex: 1; position: relative; overflow: hidden; background: #1e293b; cursor: grab; user-select: none; min-height: 360px; }}
@@ -2267,7 +2293,7 @@ def render_html(model: Dict[str, Any], out_dir: str) -> str:
   </div>
   <div class="mode-switch">
     <button class="mode-btn active" data-mode="explorer">🌳 Explorador por Área</button>
-    <button class="mode-btn" data-mode="bom7002">📋 Lista de Materiais (7002 + Quantidades)</button>
+    <button class="mode-btn" data-mode="bomCatalog">📋 Lista de Materiais (Catálogo + Quantidades)</button>
     <button class="mode-btn" data-mode="hookup" id="hookupModeBtn">🔧 Tubing &amp; Mecânica</button>
     <button class="mode-btn" data-mode="graph">🕸️ Grafo de Links</button>
     <button class="mode-btn" data-mode="plan2d">🗺️ Planta 2D</button>
@@ -2301,12 +2327,12 @@ def render_html(model: Dict[str, Any], out_dir: str) -> str:
     <div class="pane-body" id="rightPane"></div>
   </aside>
 </div>
-<div class="bom7002-view" id="bom7002View">
+<div class="bom-catalog-view" id="bomCatalogView">
   <section class="pane">
     <div class="q-toolbar">
       <button class="q-pill active" data-qfilter="all">Todos (<span id="qAllCount">0</span>)</button>
       <button class="q-pill" data-qfilter="quant">Só Quantificados (&gt;0)</button>
-      <button class="q-pill" data-qfilter="no_mem">Sem Cadastro no 7002</button>
+      <button class="q-pill" data-qfilter="no_mem">Sem Cadastro no Catálogo</button>
       <input type="search" id="qSearch" placeholder="Filtrar item, código, descrição, família..." style="flex:1;min-width:200px;">
       <button class="export-btn" id="exportQuantBtn">Exportar Lista Quantificada (Excel)</button>
     </div>
@@ -2343,7 +2369,7 @@ def render_html(model: Dict[str, Any], out_dir: str) -> str:
       <button class="q-pill active" data-glens="docs">Mapa de Documentos</button>
       <button class="q-pill" data-glens="ego">Vizinhança (1-hop)</button>
       <button class="q-pill" id="gOnlyMissingBtn" title="Mostrar apenas documentos ligados a faltantes">Só com faltantes</button>
-      <input type="search" id="gSearch" placeholder="Buscar doc, TAG, código 7002 (Enter para focar)..." style="flex:1;min-width:190px;">
+      <input type="search" id="gSearch" placeholder="Buscar doc, TAG, código BOM (Enter para focar)..." style="flex:1;min-width:190px;">
       <button type="button" class="crumb-back" id="gZoomOut" title="Reduzir zoom">−</button>
       <button type="button" class="crumb-back" id="gZoomFit" title="Ajustar grafo na tela">Ajustar</button>
       <button type="button" class="crumb-back" id="gZoomIn" title="Ampliar zoom">+</button>
@@ -2632,7 +2658,7 @@ function renderBreadcrumb() {{
     crumbs.push({{ label: t ? t.tag : selected.id, current: true }});
   }} else if (selected.type === "bom") {{
     const it = bomByKey.get(selected.id);
-    crumbs.push({{ label: "Lista de Materiais (7002)", mode: "bom7002" }});
+    crumbs.push({{ label: "Lista de Materiais (Catálogo)", mode: "bomCatalog" }});
     crumbs.push({{ label: it ? it.codigo : selected.id, current: true }});
   }} else if (selected.type === "missing") {{
     crumbs.push({{ label: "Documentos Faltantes", type: "overview", id: "overview" }});
@@ -2916,7 +2942,7 @@ function renderSensorDossierHtml(tag) {{
     const bomRows = (tp.bom || []).map(b => {{
       const jmpBtn = b.hookupItem
         ? `<button type="button" class="btn-link" style="font-size:10.5px;padding:2px 6px;white-space:nowrap" data-p2d-jump="hookup" data-p2d-id="${{b.hookupItem}}">${{esc(b.code)}}</button>`
-        : (b.memCode ? `<button type="button" class="btn-link" style="font-size:10.5px;padding:2px 6px;white-space:nowrap" data-p2d-jump="bom7002" data-p2d-id="${{esc(b.memCode)}}">${{esc(b.memCode)}}</button>` : `<code style="font-size:10.5px;white-space:nowrap">${{esc(b.code)}}</code>`);
+        : (b.memCode ? `<button type="button" class="btn-link" style="font-size:10.5px;padding:2px 6px;white-space:nowrap" data-p2d-jump="bomCatalog" data-p2d-id="${{esc(b.memCode)}}">${{esc(b.memCode)}}</button>` : `<code style="font-size:10.5px;white-space:nowrap">${{esc(b.code)}}</code>`);
       return `<tr>
         <td style="width:1%;white-space:nowrap;overflow:visible">${{jmpBtn}}</td>
         <td style="white-space:normal;overflow:visible;word-break:break-word">${{esc(b.desc)}}${{b.dim ? ` <span class="muted">(${{esc(b.dim)}})</span>` : ""}}</td>
@@ -3250,13 +3276,13 @@ document.getElementById("centerPane").addEventListener("click", (e) => {{
       if (b) b.click();
       renderHookupTable();
       renderHookupDetail(hkSelectedItem);
-    }} else if (tp === "bom7002") {{
+    }} else if (tp === "bomCatalog") {{
       qSelectedCode = gid;
       qFilter = "all";
       const qs = document.getElementById("qSearch");
       if (qs) qs.value = "";
       document.querySelectorAll(".q-pill[data-qfilter]").forEach(x => x.classList.toggle("active", x.dataset.qfilter === "all"));
-      const b = document.querySelector('.mode-btn[data-mode="bom7002"]');
+      const b = document.querySelector('.mode-btn[data-mode="bomCatalog"]');
       if (b) b.click();
       renderQuantTable();
       renderQuantDetail(gid);
@@ -3740,7 +3766,7 @@ document.getElementById("lbClose").addEventListener("click", () => lb.classList.
 lb.addEventListener("click", (e) => {{ if (e.target === lb) lb.classList.remove("open"); }});
 document.addEventListener("keydown", (e) => {{ if (e.key === "Escape") lb.classList.remove("open"); }});
 
-// ---- 7002 Quantified BOM View ----
+// ---- Catalog Quantified BOM View ----
 let qFilter = "all";
 let qSelectedCode = null;
 let qSort = {{ key: null, dir: 1 }};
@@ -3865,7 +3891,7 @@ function renderQuantDetail(code) {{
     pane.innerHTML = '<div class="empty">Selecione um item da tabela.</div>';
     return;
   }}
-  document.getElementById("qDetailTitle").textContent = `7002 · ${{r.codigo}}`;
+  document.getElementById("qDetailTitle").textContent = `BOM · ${{r.codigo}}`;
   const curVal = valMap[r.codigo] || {{status: "", note: ""}};
   const scopePills = Object.entries(r.qtyByScope || {{}}).map(([sc, q]) =>
     `<span class="chip"><strong>${{esc(sc)}}:</strong> ${{Number(q).toLocaleString("pt-BR", {{maximumFractionDigits: 3}})}} ${{esc(r.unit)}}</span>`
@@ -4052,19 +4078,19 @@ document.getElementById("exportQuantBtn").addEventListener("click", () => {{
     ]);
   }});
   const blob = buildStyledXlsx("Lista_Quantificada", cols, rows);
-  downloadBlob(blob, `bom_7002_quantificada_${{(meta.scope || "all").replace(/[^A-Za-z0-9_-]+/g, "_")}}.xlsx`);
+  downloadBlob(blob, `bom_catalog_quantificada_${{(meta.scope || "all").replace(/[^A-Za-z0-9_-]+/g, "_")}}.xlsx`);
 }});
 
 document.querySelectorAll(".mode-btn").forEach(btn => {{
   btn.addEventListener("click", () => {{
     const mode = btn.dataset.mode;
     document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", b === btn));
-    const isBom = mode === "bom7002";
+    const isBom = mode === "bomCatalog";
     const isHookup = mode === "hookup";
     const isGraph = mode === "graph";
     const isPlan = mode === "plan2d";
     document.getElementById("explorerView").style.display = (!isBom && !isHookup && !isGraph && !isPlan) ? "grid" : "none";
-    document.getElementById("bom7002View").classList.toggle("active", isBom);
+    document.getElementById("bomCatalogView").classList.toggle("active", isBom);
     const hkV = document.getElementById("hookupView");
     if (hkV) hkV.classList.toggle("active", isHookup);
     document.getElementById("graphView").classList.toggle("active", isGraph);
@@ -4119,7 +4145,7 @@ const G_LABELS = {{
   other: "Outro Doc",
   missing: "Doc Faltante",
   tag: "TAG",
-  bom: "Material 7002",
+  bom: "Material Catálogo",
 }};
 
 const gState = {{
@@ -4315,14 +4341,14 @@ function buildEgoGraph(centerId) {{
     const tagDocs = new Set([...(t.areas || []), ...(t.cableLists || []), ...(t.typicals || [])]);
     quantifiedBom.filter(q => q.totalQty > 0 && (q.sources || []).some(s => tagDocs.has(s.doc_code))).slice(0, 12).forEach(q => {{
       if (!canAdd()) return;
-      addNode("bom:" + q.codigo, "bom", q.codigo, {{ subtitle: q.descricao || "", navType: "bom7002", navId: q.codigo }});
+      addNode("bom:" + q.codigo, "bom", q.codigo, {{ subtitle: q.descricao || "", navType: "bomCatalog", navId: q.codigo }});
       addEdge(cid, "bom:" + q.codigo, "bom", `${{q.totalQty}} ${{q.unit}}`);
     }});
   }} else if (prefix === "bom") {{
     const q = quantifiedBom.find(x => x.codigo === key);
     if (!q) return buildDocGraph();
     const cid = "bom:" + q.codigo;
-    addNode(cid, "bom", q.codigo, {{ subtitle: q.descricao || "", navType: "bom7002", navId: q.codigo, isCenter: true }});
+    addNode(cid, "bom", q.codigo, {{ subtitle: q.descricao || "", navType: "bomCatalog", navId: q.codigo, isCenter: true }});
     (q.sources || []).forEach(s => {{
       if (!canAdd()) return;
       const dc = s.doc_code || s.rel_path || "";
@@ -4387,7 +4413,7 @@ function buildEgoGraph(centerId) {{
     quantifiedBom.filter(q => (q.sources || []).some(s => s.doc_code === docCode)).slice(0, 14).forEach(q => {{
       if (!canAdd()) return;
       const src = (q.sources || []).find(s => s.doc_code === docCode);
-      addNode("bom:" + q.codigo, "bom", q.codigo, {{ subtitle: q.descricao || "", navType: "bom7002", navId: q.codigo }});
+      addNode("bom:" + q.codigo, "bom", q.codigo, {{ subtitle: q.descricao || "", navType: "bomCatalog", navId: q.codigo }});
       addEdge(cid, "bom:" + q.codigo, "bom", src ? `${{src.qty}} ${{src.unit}}` : `${{q.totalQty}} ${{q.unit}}`);
     }});
   }}
@@ -4700,8 +4726,8 @@ function renderGraphDetail() {{
     neighByType.get(on.type).push({{ node: on, edge: e }});
   }});
 
-  const navBtn = n.navType === "bom7002"
-    ? `<button type="button" class="crumb-back" data-gjump="bom7002" data-gid="${{esc(n.navId)}}">Abrir na 7002</button>`
+  const navBtn = n.navType === "bomCatalog"
+    ? `<button type="button" class="crumb-back" data-gjump="bomCatalog" data-gid="${{esc(n.navId)}}">Abrir no Catálogo</button>`
     : (n.navType ? `<button type="button" class="crumb-back" data-gjump="${{esc(n.navType)}}" data-gid="${{esc(n.navId)}}">Abrir no Explorador</button>` : "");
   const origBtn = (n.rel_path || n.fileUri)
     ? openBtn(n.rel_path, n.fileUri, resolveAbsPath(n), "Abrir original", "btn-link", 1, getExt(n.rel_path || n.fileUri) === ".pdf")
@@ -4930,9 +4956,9 @@ function ensureGraphInit() {{
     if (jmp) {{
       const tp = jmp.dataset.gjump;
       const gid = jmp.dataset.gid;
-      if (tp === "bom7002") {{
+      if (tp === "bomCatalog") {{
         qSelectedCode = gid;
-        const bBtn = document.querySelector('.mode-btn[data-mode="bom7002"]');
+        const bBtn = document.querySelector('.mode-btn[data-mode="bomCatalog"]');
         if (bBtn) bBtn.click();
         renderQuantTable();
         renderQuantDetail(gid);
@@ -5451,7 +5477,7 @@ function renderPlanDetail() {{
       const pdfHref = pdfPageUrl(a.rel_path, a.fileUri, pg.page, (spot && spot.bbox) || "");
       const metersBadge = ct.totalMeters > 0 ? `<span class="badge b-OK">${{Number(ct.totalMeters).toLocaleString("pt-BR", {{maximumFractionDigits: 2}})}} m</span>` : "";
       const codeChips = (ct.cableCodes || []).map(cd =>
-        `<button type="button" class="chip" data-p2d-jump="bom7002" data-p2d-id="${{esc(cd)}}"><span class="dot dot-CABLE"></span><code>${{esc(cd)}}</code></button>`
+        `<button type="button" class="chip" data-p2d-jump="bomCatalog" data-p2d-id="${{esc(cd)}}"><span class="dot dot-CABLE"></span><code>${{esc(cd)}}</code></button>`
       ).join("");
       const lcItems = (ct.cableLists || []).map(lc => `
         <div class="ev-item">
@@ -5530,8 +5556,8 @@ function renderPlanDetail() {{
           return `<div class="ev-item"><div class="ev-head"><div><strong>${{esc(ev.doc_code || ev.rel_path)}}</strong> · <span class="muted">${{esc(ev.location)}}</span></div>${{evBtn}}</div><div class="ev-snip">${{esc(ev.snippet || "(sem trecho)")}}</div></div>`;
         }}).join("") : '<div class="muted">Sem evidências indexadas.</div>'}}
       </div>
-      ${{relBom.length ? `<div class="card"><h3>Materiais / BOM 7002 (${{relBom.length}})</h3><div>${{relBom.map(q =>
-        `<button type="button" class="chip" data-p2d-jump="bom7002" data-p2d-id="${{esc(q.codigo)}}"><span class="dot ${{q.inMemorial ? 'dot-OK' : 'dot-HIGH'}}"></span><strong>${{esc(q.codigo)}}</strong> <span class="muted">${{esc(q.totalQty)}} ${{esc(q.unit)}}</span></button>`
+      ${{relBom.length ? `<div class="card"><h3>Materiais / BOM (${{relBom.length}})</h3><div>${{relBom.map(q =>
+        `<button type="button" class="chip" data-p2d-jump="bomCatalog" data-p2d-id="${{esc(q.codigo)}}"><span class="dot ${{q.inMemorial ? 'dot-OK' : 'dot-HIGH'}}"></span><strong>${{esc(q.codigo)}}</strong> <span class="muted">${{esc(q.totalQty)}} ${{esc(q.unit)}}</span></button>`
       ).join("")}}</div></div>` : ""}}
       ${{crops.length ? `<div class="card"><h3>Recortes Visuais (${{crops.length}})</h3><div class="gallery-grid">${{crops.slice(0, 6).map(e => {{
         const cpg = e.page || 1;
@@ -5943,13 +5969,13 @@ function ensurePlan2dInit() {{
         const b = document.querySelector('.mode-btn[data-mode="explorer"]');
         if (b) b.click();
         selectNode("missing", gid);
-      }} else if (tp === "bom7002") {{
+      }} else if (tp === "bomCatalog") {{
         qSelectedCode = gid;
         qFilter = "all";
         const qs = document.getElementById("qSearch");
         if (qs) qs.value = "";
         document.querySelectorAll(".q-pill[data-qfilter]").forEach(x => x.classList.toggle("active", x.dataset.qfilter === "all"));
-        const b = document.querySelector('.mode-btn[data-mode="bom7002"]');
+        const b = document.querySelector('.mode-btn[data-mode="bomCatalog"]');
         if (b) b.click();
         renderQuantTable();
         renderQuantDetail(gid);
@@ -6005,7 +6031,7 @@ bindSplitter("expSplitRight", (cx, vw) => {{
 }});
 bindSplitter("bomSplitter", (cx, vw) => {{
   bomRightW = Math.round(Math.max(280, Math.min(vw * 0.75, vw - cx)));
-  document.getElementById("bom7002View").style.gridTemplateColumns = `1fr 6px ${{bomRightW}}px`;
+  document.getElementById("bomCatalogView").style.gridTemplateColumns = `1fr 6px ${{bomRightW}}px`;
 }});
 bindSplitter("hookupSplitter", (cx, vw) => {{
   const w = Math.round(Math.max(280, Math.min(vw * 0.75, vw - cx)));
@@ -6065,7 +6091,8 @@ def generate_report(
     written: List[str] = []
 
     if with_crops:
-        crop_files = _render_evidence_crops(model, out_dir, conn=conn, max_crops=max_crops)
+        _rep_profile = load_profile(profile_name, conn)
+        crop_files = _render_evidence_crops(model, out_dir, conn=conn, max_crops=max_crops, profile=_rep_profile)
         written.extend(crop_files)
     else:
         crop_files = []

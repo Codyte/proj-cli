@@ -611,13 +611,14 @@ def aggregate_quantities(
     source_a_rels: Set[str] = set()
     all_entries: List[Dict[str, Any]] = []
 
+    excl_pats = [str(p).lower() for p in (profile.get("catalogExcludePatterns") or []) if str(p).strip()]
     lc_files = sorted(
         [f for f in scoped_files if f["ext"] in (".xlsx", ".xlsm")],
         key=lambda r: (0 if r["ext"] == ".xlsm" else 1, r["rel_path"]),
     )
     for f in lc_files:
         rp = f["rel_path"]
-        if "7002" in rp:
+        if excl_pats and any(p in rp.lower() for p in excl_pats):
             continue
         if classify_doc_role(rp, f["doc_code"], f["ext"], profile) != "cable_list":
             continue
@@ -644,7 +645,7 @@ def aggregate_quantities(
     # Source C — Quantification Spreadsheets (Leitos, Eletrocalhas, etc.)
     for f in lc_files:
         rp = f["rel_path"]
-        if "7002" in rp or rp in source_a_rels:
+        if rp in source_a_rels or (excl_pats and any(p in rp.lower() for p in excl_pats)):
             continue
         role = classify_doc_role(rp, f["doc_code"], f["ext"], profile)
         if role in ("cable_list", "catalog"):

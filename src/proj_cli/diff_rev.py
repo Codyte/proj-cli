@@ -255,7 +255,8 @@ def _extract_bom_from_sqlite(
         role = classify_doc_role(rel, r["doc_code"], r["ext"], profile)
         parsed_any = False
 
-        if role == "catalog" or "7002" in rel:
+        excl_pats = [str(p).lower() for p in (profile.get("catalogExcludePatterns") or []) if str(p).strip()]
+        if role == "catalog" or (excl_pats and any(p in rel.lower() for p in excl_pats)):
             try:
                 parsed = parse_memorial(full_path)
                 for it in parsed.get("items", []):

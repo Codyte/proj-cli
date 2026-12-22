@@ -44,7 +44,7 @@ def _merge_profile(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, 
     for scalar in ("name", "description", "docCodeRegex"):
         if override.get(scalar):
             merged[scalar] = str(override[scalar])
-    for list_key in ("obsoleteFolders", "clientSuppliedMarkers"):
+    for list_key in ("obsoleteFolders", "clientSuppliedMarkers", "catalogExcludePatterns"):
         if isinstance(override.get(list_key), list):
             existing = list(merged.get(list_key) or [])
             merged[list_key] = list(dict.fromkeys([str(x) for x in override[list_key]] + existing))
@@ -55,8 +55,9 @@ def _merge_profile(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, 
                 if isinstance(pats, list):
                     existing = section.get(role, [])
                     section[role] = list(dict.fromkeys(pats + existing))
-    if isinstance(override.get("hookup"), dict):
-        merged["hookup"] = copy.deepcopy(override["hookup"])
+    for dict_key in ("hookup", "keyplan"):
+        if isinstance(override.get(dict_key), dict):
+            merged[dict_key] = copy.deepcopy(override[dict_key])
     return merged
 
 
@@ -176,7 +177,7 @@ def classify_doc_role(
 
 
 def normalize_tag_key(tag: str) -> str:
-    """Normalize a tag for deduplication across hyphen/underscore/space variants (e.g. ES-8307 == ES8307)."""
+    """Normalize a tag for deduplication across hyphen/underscore/space variants (e.g. ES-101 == ES101)."""
     return re.sub(r"[-_\s]+", "", (tag or "").strip()).upper()
 
 

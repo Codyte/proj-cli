@@ -11,8 +11,9 @@ import pymupdf
 
 from .extractors import read_xlsx_sheets
 from .paths import long_path, strip_long_path
+from .profiles import classify_doc_role, load_profile
 
-# Pattern for extracting structured items from PDF Memorial 7002 fallback
+# Pattern for extracting structured items from PDF material catalog fallback
 PDF_ITEM_RE = re.compile(
     r"(?m)^(\d+)\s*\n(Elétrica|Instrumentação|Automação|Incêndio|Civil|Mecânica|Geral|Telecom|SPDA)\s*\n([A-Z0-9\-\./\(\)]+)\s*\n(.+?)(?=\n\d+\s*\n(?:Elétrica|Instrumentação|Automação|Incêndio|Civil|Mecânica|Geral|Telecom|SPDA)\s*\n|\Z)",
     re.S,
@@ -268,8 +269,11 @@ def audit_bom(
     *,
     scope: Optional[str] = None,
     latest_only: bool = True,
+    profile_name: str = "auto",
 ) -> Dict[str, Any]:
     """Cross-audit material catalog / BOM against indexed project files (cable lists & drawings)."""
+    profile = load_profile(profile_name, conn)
+    excl_pats = [str(p).lower() for p in (profile.get("catalogExcludePatterns") or []) if str(p).strip()]
     parsed = parse_memorial(memorial_path)
     catalog: Dict[str, Dict[str, Any]] = {}
     for it in parsed["items"]:
@@ -307,7 +311,9 @@ def audit_bom(
         rel = f["rel_path"]
         if os.path.abspath(os.path.join(proj_dir, rel)).lower() == memorial_abs_low:
             continue
-        if "7002" in rel:
+        if classify_doc_role(rel, f["doc_code"], f["ext"], profile) == "catalog":
+            continue
+        if excl_pats and any(p in rel.lower() for p in excl_pats):
             continue
         dc_norm = re.sub(r"\s+", "", f["doc_code"].strip()).upper() if f["doc_code"] else ""
         if dc_norm:
@@ -383,7 +389,9 @@ def audit_bom(
         rel = f["rel_path"]
         if os.path.abspath(os.path.join(proj_dir, rel)).lower() == memorial_abs_low:
             continue
-        if "7002" in rel:
+        if classify_doc_role(rel, f["doc_code"], f["ext"], profile) == "catalog":
+            continue
+        if excl_pats and any(p in rel.lower() for p in excl_pats):
             continue
         sha = f["sha256"]
         ckey = _canon_doc_key(f["doc_code"], rel)

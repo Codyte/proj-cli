@@ -240,7 +240,13 @@ def cmd_bom_audit(args: argparse.Namespace) -> int:
     proj_dir, db_path = _resolve_db(args)
     conn = connect_db(db_path)
     try:
-        res = audit_bom(conn, args.memorial, scope=args.scope, latest_only=not args.all_revs)
+        res = audit_bom(
+            conn,
+            args.memorial,
+            scope=args.scope,
+            latest_only=not args.all_revs,
+            profile_name=args.profile or "auto",
+        )
         if args.profile:
             prof = load_profile(args.profile, conn)
             res["profile"] = prof.get("name", args.profile)
@@ -498,7 +504,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_s.set_defaults(func=cmd_search)
 
     p_t = sub.add_parser("tag", help="Cross-document X-ray for an instrument, cable, JB, or area tag.")
-    p_t.add_argument("tag", help="Tag to trace (e.g. EL-8306, PIT-101, JB-6550).")
+    p_t.add_argument("tag", help="Tag to trace (e.g. PIT-101, FT-201, JB-101).")
     p_t.add_argument("--dir")
     p_t.add_argument("--db")
     p_t.add_argument("--latest", action="store_true", default=True)

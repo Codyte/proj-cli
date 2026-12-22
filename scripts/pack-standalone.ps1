@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$OutDir = '',
     [string]$Version = '0.1.0',
     [string]$EmbeddedPythonDir = '',
@@ -77,6 +77,161 @@ exit /b %ERRORLEVEL%
 exit /b %ERRORLEVEL%
 '@
 Set-Content -Path (Join-Path $stageDir 'proj.cmd') -Value $shim -Encoding Ascii
+
+# Optional Authenticode signing hook (reuses ../cli/scripts/release/signing.ps1 when present; standalone-CI safe).
+# Signs first-party .exe/.dll/.ps1 only — NEVER embedded Python/pymupdf wheels, .lic, or third-party binaries.
+function Invoke-ProjSigningHook {
+    param([Parameter(Mandatory)][string]$StageDir)
+
+    $cliSigningPath = Join-Path (Split-Path -Parent $repoRoot) 'cli\scripts\release\signing.ps1'
+    $hasCliSigning = Test-Path -LiteralPath $cliSigningPath -PathType Leaf
+    if ($hasCliSigning) {
+        if (-not (Get-Command Invoke-External -ErrorAction SilentlyContinue)) {
+            function Invoke-External {
+                param(
+                    [Parameter(Mandatory)][string]$FilePath,
+                    [string[]]$Arguments = @(),
+                    [switch]$CaptureOutput,
+                    [switch]$AllowNonZero
+                )
+                $out = & $FilePath @Arguments 2>&1
+                $ec = $LASTEXITCODE
+                if (-not $AllowNonZero -and $ec -ne 0) {
+                    throw "External command failed ($ec): $FilePath"
+                }
+                return [pscustomobject]@{ ExitCode = $ec; Output = @($out) }
+            }
+        }
+        . $cliSigningPath
+        $sCfg = Resolve-SigningConfig
+    } else {
+        $provider = ([string]$env:START_SIGN_PROVIDER).Trim().ToLowerInvariant()
+        $enabledFlag = [string]$env:START_SIGN_ENABLED
+        $enabled = $false
+        if ($enabledFlag -match '^(1|true|yes)$') { $enabled = $true }
+        elseif ($enabledFlag -match '^(0|false|no)$') { $enabled = $false }
+        elseif ($provider) { $enabled = $true }
+
+        $tsUrl = if ($env:START_SIGN_TIMESTAMP_URL) { [string]$env:START_SIGN_TIMESTAMP_URL } else { 'http://ts.ssl.com' }
+        $sCfg = [pscustomobject]@{
+            Enabled         = $enabled
+            Provider        = $provider
+            TimestampUrl    = $tsUrl
+            ToolPath        = ([string]$env:START_SIGN_TOOL_PATH).Trim()
+            CertPath        = ([string]$env:START_SIGN_CERT_PATH).Trim()
+            CertPassword    = [string]$env:START_SIGN_CERT_PASSWORD
+            CertThumbprint  = ([string]$env:START_SIGN_CERT_THUMBPRINT).Trim()
+            EsignerCredId   = ([string]$env:ESIGNER_CREDENTIAL_ID).Trim()
+            EsignerUser     = ([string]$env:ESIGNER_USERNAME).Trim()
+            EsignerPass     = [string]$env:ESIGNER_PASSWORD
+            EsignerTotp     = ([string]$env:ESIGNER_TOTP_SECRET).Trim()
+            ExcludePrefixes = @('Newtonsoft.', 'Opc.Ua.', 'BouncyCastle.', 'System.', 'Microsoft.', 'SQLite', 'e_sqlite3', 'Google.', 'Grpc.', 'Antlr', 'Serilog.', 'NLog.')
+        }
+    }
+
+    if (-not $sCfg.Enabled -or [string]::IsNullOrWhiteSpace($sCfg.Provider)) {
+        Write-Host '  [INFO] signing: skipped (not configured)' -ForegroundColor Gray
+        return
+    }
+    if ($sCfg.Provider -notin @('esigner', 'signtool')) {
+        throw "signing failed: unsupported START_SIGN_PROVIDER '$($sCfg.Provider)' (expected: esigner, signtool)"
+    }
+
+    $pyDirPrefix = (Join-Path $StageDir 'python').TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $targets = @(
+        Get-ChildItem -LiteralPath $StageDir -Recurse -File -ErrorAction SilentlyContinue |
+        Sort-Object FullName |
+        Where-Object {
+            $ext = $_.Extension.ToLowerInvariant()
+            if ($ext -notin @('.exe', '.dll', '.ps1')) { return $false }
+            if ($_.FullName.StartsWith($pyDirPrefix, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+            if ($_.Name -like '*.lic' -or $_.Name -like '*private*.xml') { return $false }
+            if ($ext -in @('.exe', '.dll')) {
+                foreach ($pref in $sCfg.ExcludePrefixes) {
+                    if ($_.Name.StartsWith($pref, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+                }
+            }
+            return $true
+        }
+    )
+
+    if ($targets.Count -eq 0) {
+        Write-Host '  [INFO] signing: skipped (no signable first-party artifacts found)' -ForegroundColor Gray
+        return
+    }
+
+    if ($hasCliSigning) {
+        $signStage = Join-Path ([IO.Path]::GetTempPath()) ('proj-sign-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        New-Item -ItemType Directory -Path $signStage -Force | Out-Null
+        try {
+            $relMap = @()
+            foreach ($f in $targets) {
+                $rel = $f.FullName.Substring($StageDir.Length).TrimStart('\', '/')
+                $dest = Join-Path $signStage $rel
+                New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+                Copy-Item -LiteralPath $f.FullName -Destination $dest -Force
+                $relMap += [pscustomobject]@{ Src = $f.FullName; Staged = $dest }
+            }
+            $res = Sign-CommercialArtifacts -TargetDir $signStage
+            if ($res.status -eq 'signed') {
+                foreach ($m in $relMap) {
+                    Copy-Item -LiteralPath $m.Staged -Destination $m.Src -Force
+                }
+            }
+        } finally {
+            Remove-Item -LiteralPath $signStage -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        return
+    }
+
+    foreach ($f in $targets) {
+        $file = $f.FullName
+        if ($sCfg.Provider -eq 'esigner') {
+            $tool = if ($sCfg.ToolPath) { $sCfg.ToolPath } else { 'CodeSignTool.bat' }
+            if (-not $sCfg.EsignerUser -or -not $sCfg.EsignerPass -or -not $sCfg.EsignerCredId) {
+                throw 'signing failed: eSigner requires ESIGNER_USERNAME, ESIGNER_PASSWORD, and ESIGNER_CREDENTIAL_ID'
+            }
+            $outDir = Split-Path -Parent $file
+            $argsList = @(
+                'sign',
+                '-credential_id=' + $sCfg.EsignerCredId,
+                '-username=' + $sCfg.EsignerUser,
+                '-password=' + $sCfg.EsignerPass,
+                '-input_file_path=' + $file,
+                '-output_dir_path=' + $outDir,
+                '-override'
+            )
+            if ($sCfg.EsignerTotp) { $argsList += ('-totp_secret=' + $sCfg.EsignerTotp) }
+            $out = & $tool @argsList 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                throw "signing failed (eSigner exit $LASTEXITCODE) for '$file': $($out -join ' ')"
+            }
+        } elseif ($sCfg.Provider -eq 'signtool') {
+            $tool = if ($sCfg.ToolPath) { $sCfg.ToolPath } else { 'signtool.exe' }
+            $argsList = @('sign', '/fd', 'SHA256', '/tr', $sCfg.TimestampUrl, '/td', 'SHA256')
+            if ($sCfg.CertThumbprint) { $argsList += @('/sha1', $sCfg.CertThumbprint) }
+            elseif ($sCfg.CertPath) {
+                $argsList += @('/f', $sCfg.CertPath)
+                if ($sCfg.CertPassword) { $argsList += @('/p', $sCfg.CertPassword) }
+            } else {
+                $argsList += '/a'
+            }
+            $argsList += $file
+            $out = & $tool @argsList 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                throw "signing failed (signtool exit $LASTEXITCODE) for '$file': $($out -join ' ')"
+            }
+        }
+
+        $sigStatus = [string](Get-AuthenticodeSignature -LiteralPath $file).Status
+        if ($sigStatus -ne 'Valid') {
+            throw "signing failed: Authenticode signature status is '$sigStatus' (expected 'Valid') for '$file'"
+        }
+    }
+    Write-Host "  [OK] signing: signed and verified $($targets.Count) artifact(s) via $($sCfg.Provider)" -ForegroundColor Green
+}
+
+Invoke-ProjSigningHook -StageDir $stageDir
 
 $zipPath = Join-Path $OutDir "proj-cli-$Version-win-x64.zip"
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }

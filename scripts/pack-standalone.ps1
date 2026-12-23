@@ -3,7 +3,8 @@
     [string]$Version = '',
     [string]$EmbeddedPythonDir = '',
     [switch]$DownloadEmbeddedPython,
-    [string]$PythonVersion = '3.12.10'
+    [string]$PythonVersion = '3.12.10',
+    [switch]$SmokeTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -259,5 +260,33 @@ $latest = [ordered]@{
     url     = 'https://startautomation.com.br/proj-cli/pacote.zip'
 } | ConvertTo-Json -Depth 4
 Set-Content -Path (Join-Path $OutDir 'latest.json') -Value $latest -Encoding utf8NoBOM
+
+if ($SmokeTest) {
+    $smokeDir = Join-Path ([IO.Path]::GetTempPath()) ('proj-smoke-' + [guid]::NewGuid().ToString('N'))
+    try {
+        Expand-Archive -LiteralPath $zipPath -DestinationPath $smokeDir -Force
+        $pyExe = Join-Path $smokeDir 'python\python.exe'
+        if (-not (Test-Path -LiteralPath $pyExe -PathType Leaf)) { $pyExe = 'python' }
+        $projPy = Join-Path $smokeDir 'proj.py'
+        $verOut = (& $pyExe $projPy --version 2>&1) -join "`n"
+        if ($LASTEXITCODE -ne 0 -or $verOut -notmatch [regex]::Escape($Version)) {
+            throw "SmokeTest failed: --version returned exit=$LASTEXITCODE '$verOut' (expected $Version)"
+        }
+        $csvPath = Join-Path $smokeDir 'smoke-io.csv'
+        Set-Content -Path $csvPath -Value "Tag,Address,Direction,Description`nPT-101,%IW64,AI,Smoke test pressure" -Encoding utf8NoBOM
+        $ioOut = (& $pyExe $projPy io-manifest $csvPath 2>&1) -join "`n"
+        if ($LASTEXITCODE -ne 0) {
+            throw "SmokeTest failed: io-manifest returned exit=$LASTEXITCODE '$ioOut'"
+        }
+        $ioJson = $ioOut | ConvertFrom-Json -Depth 10
+        $ioData = if ($ioJson.PSObject.Properties['data'] -and $null -ne $ioJson.data) { $ioJson.data } else { $ioJson }
+        if (-not $ioJson.ok -or $ioData.schema -ne 'io-manifest/v1' -or [int]$ioData.signalCount -lt 1) {
+            throw "SmokeTest failed: unexpected io-manifest payload (ok=$($ioJson.ok), schema='$($ioData.schema)', signals=$($ioData.signalCount))"
+        }
+        Write-Host "  [OK] SmokeTest PASS (--version=$Version, io-manifest=io-manifest/v1, signals=$($ioData.signalCount))" -ForegroundColor Green
+    } finally {
+        if (Test-Path -LiteralPath $smokeDir) { Remove-Item -LiteralPath $smokeDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
 
 Write-Output "Packed $zipPath ($sizeBytes bytes, sha256=$sha, shaFile=$shaFilePath)"

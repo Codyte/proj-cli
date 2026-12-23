@@ -20,6 +20,12 @@ from .db import connect_db, index_project
 from .diff_rev import DEFAULT_INLINE_CAP_BYTES, cap_diff_payload_for_inline, diff_revisions
 from .extractors import _find_ocr_engine
 from .io_audit import audit_io_manifest, cap_io_audit_payload_for_inline
+from .io_manifest import (
+    build_io_manifest_inline_payload,
+    build_io_manifest_summary_payload,
+    extract_io_manifest,
+    write_manifest_atomically,
+)
 from .paths import SUPPORTED_EXTS, default_db_path, emit_json, long_path, output_limit_bytes, strip_long_path
 from .profiles import BUILTIN_PROFILE_NAMES, load_profile
 from .report import generate_report
@@ -352,6 +358,33 @@ def cmd_io_audit(args: argparse.Namespace) -> int:
     return exit_code
 
 
+def cmd_io_manifest(args: argparse.Namespace) -> int:
+    manifest_doc, files_scanned = extract_io_manifest(
+        args.source,
+        sheet=args.sheet,
+        project=args.project,
+    )
+    if args.out:
+        dry_run = bool(args.dry_run) or not bool(args.apply)
+        written_bytes: Optional[int] = None
+        if not dry_run:
+            _, written_bytes = write_manifest_atomically(args.out, manifest_doc)
+        payload = build_io_manifest_summary_payload(
+            manifest_doc,
+            files_scanned=files_scanned,
+            out_path=args.out,
+            dry_run=dry_run,
+            written_bytes=written_bytes,
+        )
+    else:
+        payload = build_io_manifest_inline_payload(
+            manifest_doc,
+            files_scanned=files_scanned,
+        )
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n")
+    return 0
+
+
 def cmd_crop(args: argparse.Namespace) -> int:
     pdf_path = os.path.abspath(args.pdf)
     doc = pymupdf.open(long_path(pdf_path))
@@ -603,6 +636,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_io.add_argument("--strict", action="store_true", help="Exit non-zero when any audit issue exists.")
     p_io.add_argument("--out", help="Write full untruncated JSON audit report to file.")
     p_io.set_defaults(func=cmd_io_audit)
+
+    p_iom = sub.add_parser(
+        "io-manifest",
+        help="Extract deterministic io-manifest/v1 JSON from client specs (.xlsx/.xlsm, .pdf, .csv, dir, or SQLite DB).",
+    )
+    p_iom.add_argument("source", help="Path to .xlsx/.xlsm, .pdf, .csv, spec directory, or proj .sqlite/.db index.")
+    p_iom.add_argument("--out", help="Target io-manifest/v1 JSON file path (dry-run unless --apply is also passed).")
+    p_iom.add_argument("--apply", action="store_true", help="Write full io-manifest/v1 JSON atomically to --out.")
+    p_iom.add_argument("--dry-run", action="store_true", help="Preview extraction without writing files (default when --out lacks --apply).")
+    p_iom.add_argument("--sheet", help="Filter Excel workbook(s) to a specific sheet name.")
+    p_iom.add_argument("--project", help="Override project name in manifest source metadata.")
+    p_iom.set_defaults(func=cmd_io_manifest)
 
     p_diag = sub.add_parser("diag", help="Single-call Ring-0 boot diagnostic (Python, PyMuPDF, OCR, CAD).")
     p_diag.add_argument("--brief", action="store_true", help="Return compact boot diagnostic (<= 1 KB).")

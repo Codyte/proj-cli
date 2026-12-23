@@ -225,6 +225,21 @@ _VERB_SCHEMAS: Dict[str, Dict[str, Any]] = {
         },
         "outputKeys": ["schema", "manifest", "classes", "passed", "strict", "coverage", "summary", "conflicts", "missingEvidence", "directionMissingOrAmbiguous", "issues"],
     },
+    "io-manifest": {
+        "verb": "io-manifest",
+        "usage": "proj io-manifest <source> [--out PATH] [--apply] [--sheet NAME] [--project NAME]",
+        "summary": "Extract deterministic io-manifest/v1 JSON from client specs (.xlsx/.xlsm, .pdf, .csv, dir, or SQLite DB).",
+        "example": {"cmd": ["io-manifest", "./io_list.xlsx", "--out", "./client.io-manifest.json", "--apply"]},
+        "flags": {
+            "source": "Path to .xlsx/.xlsm, .pdf, .csv, directory, or proj .sqlite/.db index (required positional).",
+            "--out": "Output io-manifest/v1 JSON file path (dry-run unless --apply is passed).",
+            "--apply": "Write full io-manifest/v1 JSON atomically to --out.",
+            "--dry-run": "Preview extraction without writing files (default when --out lacks --apply).",
+            "--sheet": "Filter Excel workbook(s) to a specific sheet name.",
+            "--project": "Override project name in manifest source metadata.",
+        },
+        "outputKeys": ["schema", "source", "devices", "filesScanned", "signalCount", "byDirection", "signals"],
+    },
     "help": {
         "verb": "help",
         "usage": "proj help [verb...] [--json | --schema]",

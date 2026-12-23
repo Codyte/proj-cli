@@ -43,6 +43,9 @@ proj bom audit ./catalog.xlsm --dir ./project [--db PATH] [--profile NAME|PATH] 
 # Compare two indexed revisions (SQLite DBs, dirs, JSON snapshots, or in-DB emissions)
 proj diff-rev ./rev0.sqlite ./rev1.sqlite [--dir DIR] [--db PATH] [--scope SUBSTR] [--all-revs] [--only drawings,tags,bom] [--limit N] [--out PATH]
 
+# Extract deterministic io-manifest/v1 from client I/O list (.xlsx/.xlsm, .pdf, .csv, dir, or SQLite DB)
+proj io-manifest ./io-list.xlsx [--out ./client.io-manifest.json] [--apply] [--sheet NAME] [--project NAME]
+
 # Cross-check indexed PDF/Excel/CSV/DWG tags & addresses against io-manifest/v1
 proj io-audit --manifest ./io-manifest.json --dir ./project [--db PATH] [--scope SUBSTR] [--classes DI,DO,AI,AO] [--include-mem] [--sources LIST] [--aliases JSON] [--all-revs] [--strict] [--out FILE]
 

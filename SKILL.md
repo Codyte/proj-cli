@@ -28,6 +28,7 @@ Offline-first CLI (`proj` / `python -m proj_cli`) for PDFs, `.xlsx`/`.xlsm`, DOC
 - `proj area <target> [--dir DIR] [--latest|--all-revs] [--limit N] [--out PATH]`
 - `proj bom <parse|audit> <file> [--filter TEXT | --dir DIR --scope SUB --all-revs] [--out PATH]`
 - `proj diff-rev <base> <target> [--dir DIR] [--scope SUB] [--only drawings,tags,bom] [--out PATH]`
+- `proj io-manifest <source> [--out PATH] [--apply] [--sheet NAME] [--project NAME]`
 - `proj io-audit --manifest <file> [--dir DIR] [--scope SUB] [--classes DI,DO,AI,AO] [--include-mem] [--sources LIST] [--aliases JSON] [--all-revs] [--strict] [--out FILE]`
 - `proj report [dir] [--scope SUB] [--memorial PATH] [--hookup-spec PATH] [--profile ...] [--format md,csv,html,json] [--out-dir DIR] [--with-crops] [--max-crops N]`
 - `proj open <report.html|dir> [--port 0] [--no-browser]`

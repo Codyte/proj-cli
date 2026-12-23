@@ -2,6 +2,13 @@
 
 All notable changes to `proj-cli` are documented in this file.
 
+## [0.4.0] - 2026-12-23
+
+### Added
+- New `proj io-manifest <source> [--out <path>] [--apply] [--sheet <name>] [--project <name>]` verb extracting deterministic `io-manifest/v1` JSON directly from client I/O lists (`.xlsx`/`.xlsm`), technical spec `.pdf` files, `.csv`, directories, or existing `proj` SQLite index DBs.
+- Bilingual (PT + EN) header auto-detection (`Tag`/`Sinal`/`Instrumento`, `Address`/`Endereço`/`Canal`/`Cartão`, `Direction`/`I/O`/`E/S`/`Tipo I/O`, `DataType`/`Tipo Dado`, `Description`/`Descrição`/`Serviço`/`Função`, plus optional `Panel`, `Rack`, `Slot`, `Unit`, `Range`, `Terminal`, `SourcePage`/`Sheet`).
+- Safe dry-run by default when `--out` is passed without `--apply`, atomic writes with `--apply`, and strict `<= 9,000 B` inline stdout budgeting with safe signal truncation.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added

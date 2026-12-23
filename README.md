@@ -12,6 +12,7 @@ Built on local **SQLite + FTS5** with an AI-first JSON contract (`<= 9.5 KB` inl
 - **Windows long-path safe (`\\?\`):** handles `>260`-char cloud/network paths without failures.
 - **Revision awareness:** parses engineering document codes, revisions, emissions, and obsolete folders to mark `is_latest=1`.
 - **Declarative JSON profiles:** built-in `generic`, `isa-5.1`, and `iec-61355` profiles under `src/proj_cli/profiles/`, plus `--profile <path.json>` overrides.
+- **Client Spec -> `io-manifest/v1` (`proj io-manifest`):** extract deterministic `io-manifest/v1` JSON directly from `.xlsx`/`.xlsm`, `.pdf`, `.csv`, directories, or `proj` SQLite indexes with bilingual PT+EN column auto-detection, dry-run/apply safety, and full `codyte audit` / `codyte convert` compatibility.
 - **Cross-discipline `io-audit`:** cross-checks indexed PDF/Excel/DWG tags, addresses, and directions against `io-manifest/v1` (`ADDRESS_MISMATCH`, `DIRECTION_MISMATCH`, `MISSING_IN_DOCS`, `MISSING_IN_PLC`).
 - **AI-first JSON contract:** `proj help --json` (`<= 9.5 KB`), `proj help <verb> --schema` (`< 2 KB`), and strict `<= 9.5 KB` inline output budget across all verbs.
 
@@ -29,7 +30,7 @@ Once installed, run `proj` directly or forward through `codyte proj <args...>`.
 
 ### Option 2 — Standalone Windows Bundle (Zero-Python)
 
-Download `proj-cli-0.3.0-win-x64.zip` from [GitHub Releases](https://github.com/Codyte/proj-cli/releases), extract it, and run `proj.cmd`.
+Download `proj-cli-0.4.0-win-x64.zip` from [GitHub Releases](https://github.com/Codyte/proj-cli/releases), extract it, and run `proj.cmd`.
 
 ### Option 3 — From Source (Python 3.10+)
 
@@ -61,6 +62,9 @@ proj area "AREA-01" --dir ./my-project
 
 # Compare two revisions
 proj diff-rev ./revA ./revB --only drawings,tags,bom
+
+# Extract io-manifest/v1 directly from a client I/O list (.xlsx/.xlsm/.pdf/dir/.sqlite)
+proj io-manifest ./client-io-list.xlsx --out ./client.io-manifest.json --apply
 
 # Audit PLC I/O manifest against indexed engineering documents
 proj io-audit --manifest ./io-manifest.json --dir ./my-project
@@ -115,6 +119,7 @@ Part of the START engineering CLI ecosystem: explore the full cross-discipline w
 | `proj bom parse <file>` | Parse a catalog/BOM (`.xlsm`, `.xlsx`, `.pdf`) |
 | `proj bom audit <file>` | Audit BOM items against indexed project documents |
 | `proj diff-rev <base> <target>` | Compare two indexed revisions (DBs, dirs, snapshots, or emissions) |
+| `proj io-manifest <source>` | Extract deterministic `io-manifest/v1` JSON from `.xlsx`/`.xlsm`, `.pdf`, `.csv`, dir, or SQLite DB (`--out` dry-run / `--apply`) |
 | `proj io-audit --manifest <json>` | Cross-check indexed docs against `io-manifest/v1` |
 | `proj report [dir]` | Generate `report.md`, CSVs, offline 3-pane `report.html` (`--with-crops`, `--hookup-spec`), and `report_model.json` |
 | `proj open <report.html\|dir>` | Serve `report.html` locally on `127.0.0.1` |
@@ -135,7 +140,7 @@ pytest -q
 python scripts/scrub-check.py
 
 # Build standalone Windows bundle with embedded Python + PyMuPDF
-pwsh scripts/pack-standalone.ps1 -DownloadEmbeddedPython -Version 0.3.0
+pwsh scripts/pack-standalone.ps1 -DownloadEmbeddedPython -Version 0.4.0
 ```
 
 ## License

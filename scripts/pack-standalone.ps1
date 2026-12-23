@@ -1,6 +1,6 @@
 ﻿param(
     [string]$OutDir = '',
-    [string]$Version = '0.3.0',
+    [string]$Version = '',
     [string]$EmbeddedPythonDir = '',
     [switch]$DownloadEmbeddedPython,
     [string]$PythonVersion = '3.12.10'
@@ -10,6 +10,14 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $pyprojectPath = Join-Path $repoRoot 'pyproject.toml'
+    $m = [regex]::Match((Get-Content -LiteralPath $pyprojectPath -Raw), '(?m)^\s*version\s*=\s*"([^"]+)"')
+    if (-not $m.Success) {
+        throw "Could not read version from $pyprojectPath; pass -Version explicitly."
+    }
+    $Version = $m.Groups[1].Value.Trim()
+}
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
     $OutDir = Join-Path $repoRoot 'dist'
 }
@@ -239,6 +247,9 @@ Compress-Archive -Path (Join-Path $stageDir '*') -DestinationPath $zipPath -Comp
 
 $sha = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $sizeBytes = (Get-Item -LiteralPath $zipPath).Length
+$zipName = Split-Path -Leaf $zipPath
+$shaFilePath = "$zipPath.sha256"
+Set-Content -Path $shaFilePath -Value "$sha  $zipName" -Encoding Ascii
 
 $latest = [ordered]@{
     product = 'proj-cli'
@@ -249,4 +260,4 @@ $latest = [ordered]@{
 } | ConvertTo-Json -Depth 4
 Set-Content -Path (Join-Path $OutDir 'latest.json') -Value $latest -Encoding utf8NoBOM
 
-Write-Output "Packed $zipPath ($sizeBytes bytes, sha256=$sha)"
+Write-Output "Packed $zipPath ($sizeBytes bytes, sha256=$sha, shaFile=$shaFilePath)"

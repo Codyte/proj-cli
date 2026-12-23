@@ -2946,6 +2946,9 @@ class TestCommercialGradePhase2(unittest.TestCase):
         self.assertIs(data["cadAvailable"], False)
         self.assertIsInstance(data["next"], list)
         self.assertGreater(len(data["next"]), 0)
+        brief_next_joined = " ".join(data["next"])
+        self.assertIn("winget install UB-Mannheim.TesseractOCR", brief_next_joined)
+        self.assertIn("pytesseract", brief_next_joined)
 
         with patch("proj_cli.cli._find_ocr_engine", return_value=("pytesseract", object())), patch(
             "proj_cli.cli.shutil.which", return_value="cad"
@@ -2957,6 +2960,11 @@ class TestCommercialGradePhase2(unittest.TestCase):
         self.assertEqual(out_full["data"]["ocrEngine"], "pytesseract")
         self.assertIn("profiles", out_full["data"])
         self.assertIn("supportedExts", out_full["data"])
+        full_next_joined = " ".join(out_full["data"]["next"])
+        self.assertNotIn("OCR unavailable", full_next_joined)
+        self.assertIn(".xlsb", full_next_joined)
+        self.assertIn("pyxlsb", full_next_joined)
+        self.assertIn(".xlsx", full_next_joined)
 
         # Subprocess CLI + help diag --schema (< 2 KB)
         env = dict(os.environ)
@@ -2980,6 +2988,51 @@ class TestCommercialGradePhase2(unittest.TestCase):
         rc_h, out_h = _run_cli(["help", "--json"])
         self.assertEqual(rc_h, 0)
         self.assertIn("diag", {v["verb"] for v in out_h["data"]["verbs"]})
+
+    def test_index_actionable_next_hints_for_ocr_and_xlsb(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1) Synthetic scanned PDF (blank page with no text/annots) -> triggers ocrSkippedNoEngine
+            scan_pdf = root / "scanned_drawing.pdf"
+            doc = pymupdf.open()
+            doc.new_page(width=400, height=300)
+            doc.save(str(scan_pdf))
+            doc.close()
+
+            # 2) Synthetic .xlsb workbook -> triggers skippedByExt[".xlsb"]
+            (root / "Material_Schedule.xlsb").write_bytes(b"PK\x03\x04synthetic-xlsb")
+
+            # 3) Normal supported text file so index has valid content too
+            (root / "notes.txt").write_text("TAG PIT-101\n", encoding="utf-8")
+
+            with patch("proj_cli.extractors._find_ocr_engine", return_value=(None, None)):
+                rc, out = _run_cli(["index", str(root), "--workers", "1", "--force"])
+
+            self.assertEqual(rc, 0)
+            data = out["data"]
+            self.assertEqual(data["ocrSkippedNoEngine"], 1)
+            self.assertEqual(data["skippedByExt"], {".xlsb": 1})
+            self.assertIsInstance(data["next"], list)
+            next_joined = " ".join(data["next"])
+            self.assertIn("winget install UB-Mannheim.TesseractOCR", next_joined)
+            self.assertIn("pytesseract", next_joined)
+            self.assertIn(".xlsb", next_joined)
+            self.assertIn("pyxlsb", next_joined)
+            self.assertIn(".xlsx", next_joined)
+
+            # Clean project without scanned PDF or .xlsb has generic next hint (no OCR/xlsb warnings)
+            clean_dir = root / "clean"
+            clean_dir.mkdir()
+            (clean_dir / "clean.txt").write_text("PIT-202\n", encoding="utf-8")
+            rc_clean, out_clean = _run_cli(["index", str(clean_dir), "--workers", "1", "--force"])
+            self.assertEqual(rc_clean, 0)
+            self.assertEqual(out_clean["data"]["ocrSkippedNoEngine"], 0)
+            self.assertEqual(out_clean["data"]["skippedByExt"], {})
+            clean_next = " ".join(out_clean["data"]["next"])
+            self.assertNotIn("TesseractOCR", clean_next)
+            self.assertNotIn(".xlsb", clean_next)
 
 
 class TestFeedbackA3A4(unittest.TestCase):

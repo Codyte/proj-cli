@@ -16,6 +16,15 @@ from .extractors import extract_bytes, extract_file_worker, extract_pdf
 from .paths import SUPPORTED_EXTS, long_path, parse_doc_metadata, sha256_file, strip_long_path
 from .profiles import load_profile
 
+OCR_ENABLE_HINT = (
+    "Enable local OCR for scanned PDFs: `winget install UB-Mannheim.TesseractOCR` "
+    "(or `pip install pytesseract pillow`), then re-run `proj index --force`."
+)
+XLSB_HINT = (
+    "Binary `.xlsb` workbooks are skipped: requires `pyxlsb` or converting to `.xlsx` "
+    "(e.g. via Excel/LibreOffice), then re-run `proj index`."
+)
+
 SCHEMA_SQL = """
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
@@ -549,6 +558,16 @@ def index_project(
             "Detected .rar archive(s). Convert to .zip (e.g. via 7z/WinRAR preserving folder provenance) "
             "and re-run `proj index` for zero-extract transmittal indexing."
         )
+    next_hints: List[str] = []
+    if ocr_skipped > 0:
+        next_hints.append(f"OCR skipped for {ocr_skipped} scanned PDF(s). {OCR_ENABLE_HINT}")
+    if skipped_by_ext.get(".xlsb", 0) > 0:
+        next_hints.append(f"Skipped {skipped_by_ext['.xlsb']} .xlsb file(s). {XLSB_HINT}")
+    if skipped_by_ext.get(".rar", 0) > 0:
+        next_hints.append(stats["rarNote"])
+    stats["next"] = next_hints if next_hints else [
+        "Run `proj docs --latest` or `proj search <query>` to inspect indexed files."
+    ]
     conn.close()
     return stats
 

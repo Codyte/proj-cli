@@ -16,7 +16,7 @@ import pymupdf
 from . import __version__
 from .area import trace_area
 from .bom import audit_bom, parse_memorial
-from .db import connect_db, index_project
+from .db import OCR_ENABLE_HINT, XLSB_HINT, connect_db, index_project
 from .diff_rev import DEFAULT_INLINE_CAP_BYTES, cap_diff_payload_for_inline, diff_revisions
 from .extractors import _find_ocr_engine
 from .io_audit import audit_io_manifest, cap_io_audit_payload_for_inline
@@ -455,6 +455,12 @@ def cmd_diag(args: argparse.Namespace) -> int:
     ocr_kind, _ = _find_ocr_engine()
     cad_ok = shutil.which("cad") is not None
     pymupdf_ver = str(getattr(pymupdf, "__version__", None) or "unknown")
+    next_actions = [
+        "Run `proj index <dir> --profile auto` to index a project.",
+        "Run `proj help --json` for the verb catalog.",
+    ]
+    if ocr_kind is None:
+        next_actions.append(f"OCR unavailable. {OCR_ENABLE_HINT}")
     data: Dict[str, Any] = {
         "product": "proj",
         "version": __version__,
@@ -463,15 +469,13 @@ def cmd_diag(args: argparse.Namespace) -> int:
         "pymupdf": pymupdf_ver,
         "ocrAvailable": ocr_kind is not None,
         "cadAvailable": cad_ok,
-        "next": [
-            "Run `proj index <dir> --profile auto` to index a project.",
-            "Run `proj help --json` for the verb catalog.",
-        ],
+        "next": next_actions,
     }
     if not args.brief:
         data["ocrEngine"] = ocr_kind
         data["profiles"] = list(BUILTIN_PROFILE_NAMES)
         data["supportedExts"] = sorted(SUPPORTED_EXTS)
+        next_actions.append(XLSB_HINT)
     return emit_json("diag", data, out_path=args.out)
 
 

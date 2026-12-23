@@ -1,6 +1,6 @@
-# __navi__ · `proj/src/proj_cli/` — 21 files → code symbols / text NAV ranges
-<!-- navindex · 2026-12-22 · DO NOT EDIT BY HAND; regen via navindex skill · https://github.com/Codyte/navindex -->
-↑ repo tree: [`../../../__navi__.md`](../../../__navi__.md)
+# __navi__ · `src/proj_cli/` — 21 files → code symbols / text NAV ranges
+<!-- navindex · 2026-12-23 · DO NOT EDIT BY HAND; regen via navindex skill · https://github.com/Codyte/navindex -->
+↑ repo tree: [`../../__navi__.md`](../../__navi__.md)
 
 - **__init__.py** (3 ln)
 - **__main__.py** (8 ln)
@@ -10,10 +10,10 @@
   <sub>L10:_norm_doc_code  L14:_chunked  L18:trace_area</sub>
 - **bom.py** (502 ln)
   <sub>L17:PDF_ITEM_RE  L23:parse_memorial  L142:SCOPE_LABEL_RE  L149:CONSOLIDATED_SHEET_RE  L168:classify_material_family  L179:_extract_lc_codes_from_xlsx  L260:_canon_doc_key  L266:audit_bom</sub>
-- **cli.py** (688 ln) — 29K
-  <sub>L36:_resolve_db  L44:cmd_index  L59:cmd_docs  L109:cmd_search  L157:cmd_tag  L223:cmd_area  L233:cmd_bom_parse  L245:cmd_bom_audit  L264:cmd_report  L288:cmd_open  L292:cmd_diff_rev  L321:cmd_io_audit  L361:cmd_io_manifest  L388:cmd_crop  L453:cmd_diag  L478:cmd_help  L499:build_parser  L666:_configure_utf8_stdio  L677:main</sub>
-- **db.py** (676 ln)
-  <sub>L19:SCHEMA_SQL  L100:connect_db  L114:_recompute_latest  L164:index_project  L556:_enrich_zero_annot_pdfs_from_dwg  L648:_store_extracted</sub>
+- **cli.py** (692 ln) — 30K
+  <sub>L36:_resolve_db  L44:cmd_index  L59:cmd_docs  L109:cmd_search  L157:cmd_tag  L223:cmd_area  L233:cmd_bom_parse  L245:cmd_bom_audit  L264:cmd_report  L288:cmd_open  L292:cmd_diff_rev  L321:cmd_io_audit  L361:cmd_io_manifest  L388:cmd_crop  L453:cmd_diag  L482:cmd_help  L503:build_parser  L670:_configure_utf8_stdio  L681:main</sub>
+- **db.py** (695 ln) — 29K
+  <sub>L19:OCR_ENABLE_HINT  L23:XLSB_HINT  L28:SCHEMA_SQL  L109:connect_db  L123:_recompute_latest  L173:index_project  L575:_enrich_zero_annot_pdfs_from_dwg  L667:_store_extracted</sub>
 - **diff_rev.py** (940 ln) — 34K
   <sub>L24:VALID_SECTIONS  L25:DEFAULT_INLINE_CAP_BYTES  L27:_EXT_PRIORITY  L35:_REV_STRIP_RE  L38:_norm_rel  L42:_norm_code  L46:_drawing_key  L59:_chunked  L63:_merge_bom_item  L107:_finalize_bom_map  L123:_extract_bom_from_sqlite_chunks  L225:_extract_bom_from_sqlite  L320:extract_snapshot_from_sqlite  L452:load_snapshot_from_json  L617:load_revision_source  L666:_diff_drawings  L707:_diff_tags  L751:_diff_bom  L796:diff_revisions  L886:cap_diff_payload_for_inline</sub>
 - **dwg_provider.py** (347 ln)

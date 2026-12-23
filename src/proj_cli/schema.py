@@ -34,7 +34,7 @@ _VERB_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "--force": "Rebuild index from scratch.",
             "--out": "Write full JSON output to file.",
         },
-        "outputKeys": ["projectDir", "dbPath", "profile", "totalFiles", "uniqueHashes", "zipEntriesIndexed", "zipSecuritySkipped", "ocrApplied", "ocrSkippedNoEngine", "totalChunks", "totalEntities", "latestFiles", "skippedByExt", "errorsCount"],
+        "outputKeys": ["projectDir", "dbPath", "profile", "totalFiles", "uniqueHashes", "zipEntriesIndexed", "zipSecuritySkipped", "ocrApplied", "ocrSkippedNoEngine", "totalChunks", "totalEntities", "latestFiles", "skippedByExt", "errorsCount", "next"],
     },
     "docs": {
         "verb": "docs",

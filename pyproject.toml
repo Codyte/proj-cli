@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "proj-cli"
-version = "0.4.0"
+version = "0.4.1"
 description = "Offline-first engineering project indexer and cross-document auditor with strict JSON output."
 readme = "README.md"
 license = { text = "MIT" }

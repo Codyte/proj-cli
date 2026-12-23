@@ -2,6 +2,12 @@
 
 All notable changes to `proj-cli` are documented in this file.
 
+## [0.4.1] - 2026-12-23
+
+### Added
+- Actionable `next` hints in `proj index` and `proj diag` when local OCR is unavailable (Tesseract / `pytesseract`) or `.xlsb` binary workbooks are skipped.
+- `-SmokeTest` flag in `scripts/pack-standalone.ps1` verifying `--version` and `io-manifest` inside the packed standalone zip, plus folder `__navi__.md` navigation maps.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

@@ -2,6 +2,11 @@
 
 All notable changes to `proj-cli` are documented in this file.
 
+## [0.4.2] - 2026-12-24
+
+### Added
+- JSON `--version` / `version` output, new `proj status` verb, and JSON error envelopes for invalid arguments (`tests/test_cli_json_contract.py`).
+
 ## [0.4.1] - 2026-12-23
 
 ### Added

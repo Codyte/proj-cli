@@ -30,7 +30,7 @@ Once installed, run `proj` directly or forward through `codyte proj <args...>`.
 
 ### Option 2 — Standalone Windows Bundle (Zero-Python)
 
-Download `proj-cli-0.4.1-win-x64.zip` from [GitHub Releases](https://github.com/Codyte/proj-cli/releases), extract it, and run `proj.cmd`.
+Download `proj-cli-0.4.2-win-x64.zip` from [GitHub Releases](https://github.com/Codyte/proj-cli/releases), extract it, and run `proj.cmd`.
 
 ### Option 3 — From Source (Python 3.10+)
 
@@ -140,7 +140,7 @@ pytest -q
 python scripts/scrub-check.py
 
 # Build standalone Windows bundle with embedded Python + PyMuPDF
-pwsh scripts/pack-standalone.ps1 -DownloadEmbeddedPython -Version 0.4.1
+pwsh scripts/pack-standalone.ps1 -DownloadEmbeddedPython -Version 0.4.2
 ```
 
 ## License

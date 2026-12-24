@@ -1,4 +1,35 @@
 """Command-line interface for proj-cli."""
+# ====================== BEGIN NAV INDEX ======================
+# NAV INDEX — auto-generated symbol map (refresh via the navindex skill: https://github.com/Codyte/navindex)
+#   L67     341B  _resolve_db
+#   L75     449B  cmd_index
+#   L90     2.0K  cmd_docs
+#   L140    1.7K  cmd_search
+#   L188    2.3K  cmd_tag
+#   L254    331B  cmd_area
+#   L264    450B  cmd_bom_parse
+#   L276    593B  cmd_bom_audit
+#   L295    864B  cmd_report
+#   L319    134B  cmd_open
+#   L323    1.0K  cmd_diff_rev
+#   L352    1.5K  cmd_io_audit
+#   L392    896B  cmd_io_manifest
+#   L419    2.5K  cmd_crop
+#   L484    1.0K  cmd_diag
+#   L513    790B  cmd_help
+#   L534    133B  cmd_version
+#   L538    1.5K  cmd_status
+#   L572    138B  _JsonArgumentParser
+#   L575    168B  .parse_args
+#   L579    853B  .error
+#   L595     39B  _VersionAction
+#   L596    192B  .__init__
+#   L599    122B  .__call__
+#   L603     11K  build_parser
+#   L778    432B  _configure_utf8_stdio
+#   L789    350B  main
+# ======================= END NAV INDEX =======================
+
 
 from __future__ import annotations
 
@@ -500,9 +531,78 @@ def cmd_help(args: argparse.Namespace) -> int:
     return emit_json("help", schema)
 
 
+def cmd_version(args: argparse.Namespace) -> int:
+    return emit_json("version", {"product": "Proj-CLI", "version": __version__})
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """Compact index-state report; never creates a DB."""
+    proj_dir = os.path.abspath(args.dir or os.getcwd())
+    db_path = args.db or default_db_path(proj_dir)
+    data: Dict[str, Any] = {
+        "indexed": False,
+        "projectDir": strip_long_path(proj_dir),
+        "dbPath": strip_long_path(os.path.abspath(db_path)),
+        "docCount": 0,
+        "chunkCount": 0,
+        "extensions": {},
+        "lastIndexedAt": None,
+        "supportedExtensions": sorted(SUPPORTED_EXTS),
+    }
+    if not os.path.exists(long_path(db_path)):
+        data["next"] = f"Run `proj index {proj_dir}` to build the index."
+        return emit_json("status", data, project_dir=proj_dir)
+    conn = connect_db(db_path)
+    try:
+        data["docCount"] = conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+        data["chunkCount"] = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        data["extensions"] = {
+            r[0]: r[1] for r in conn.execute("SELECT ext, COUNT(*) FROM files GROUP BY ext ORDER BY ext").fetchall()
+        }
+        row = conn.execute("SELECT value FROM meta WHERE key='indexed_at'").fetchone()
+        data["lastIndexedAt"] = row[0] if row else None
+        data["indexed"] = data["docCount"] > 0
+        if not data["indexed"]:
+            data["next"] = f"Index is empty. Run `proj index {proj_dir}`."
+    finally:
+        conn.close()
+    return emit_json("status", data, project_dir=proj_dir)
+
+
+class _JsonArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser whose usage errors are single-line JSON on stdout (exit 2)."""
+
+    def parse_args(self, args=None, namespace=None):
+        self._last_argv = None if args is None else list(args)
+        return super().parse_args(args, namespace)
+
+    def error(self, message: str) -> "NoReturn":  # type: ignore[name-defined]  # noqa: F821
+        verb = self.prog.split(" ", 1)[1] if " " in self.prog else "proj"
+        if verb == "proj":  # top-level parser reports leftovers (e.g. unknown flag after a verb)
+            argv = getattr(self, "_last_argv", None)
+            argv = sys.argv[1:] if argv is None else argv
+            known = {a for act in self._actions if isinstance(act, argparse._SubParsersAction) for a in act.choices}
+            verb = next((a for a in argv if a in known), "proj")
+        payload = {
+            "ok": False,
+            "verb": verb,
+            "error": {"code": "invalid-args", "message": message, "next": "proj help"},
+        }
+        sys.stdout.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n")
+        raise SystemExit(2)
+
+
+class _VersionAction(argparse.Action):
+    def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, help=None):
+        super().__init__(option_strings, dest=dest, default=default, nargs=0, help=help)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        raise SystemExit(cmd_version(namespace))
+
+
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="proj", description="Engineering project indexer & cross-document auditor (JSON).")
-    p.add_argument("--version", action="version", version=f"proj-cli {__version__}")
+    p = _JsonArgumentParser(prog="proj", description="Engineering project indexer & cross-document auditor (JSON).")
+    p.add_argument("--version", action=_VersionAction, help="Print version as JSON.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     p_idx = sub.add_parser("index", help="Index or incrementally update a project folder (incl. .zip transmittals).")
@@ -657,6 +757,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_diag.add_argument("--brief", action="store_true", help="Return compact boot diagnostic (<= 1 KB).")
     p_diag.add_argument("--out", help="Write full JSON output to file.")
     p_diag.set_defaults(func=cmd_diag)
+
+    p_ver = sub.add_parser("version", help="Print product version as JSON.")
+    p_ver.set_defaults(func=cmd_version)
+
+    p_stat = sub.add_parser("status", help="Compact index state (doc/chunk counts, extensions, last indexed).")
+    p_stat.add_argument("--dir", help="Project root directory (default: cwd).")
+    p_stat.add_argument("--db", help="Custom SQLite DB path.")
+    p_stat.set_defaults(func=cmd_status)
 
     p_help = sub.add_parser("help", help="Show compact JSON verb catalog or per-verb runnable JSON schema.")
     p_help.add_argument("verb", nargs="*", help="Verb name (e.g. io-audit, bom audit).")

@@ -1,4 +1,11 @@
 """AI-first CLI catalog (`help --json`) and runnable verb schemas (`help <verb> --schema`)."""
+# ====================== BEGIN NAV INDEX ======================
+# NAV INDEX — auto-generated symbol map (refresh via the navindex skill: https://github.com/Codyte/navindex)
+#   L284     77B  list_all_verbs
+#   L288    635B  build_help_catalog
+#   L310    514B  get_verb_schema
+# ======================= END NAV INDEX =======================
+
 
 from __future__ import annotations
 
@@ -18,6 +25,25 @@ _VERB_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "--out": "Write full JSON output to file.",
         },
         "outputKeys": ["product", "version", "ring0Ready", "python", "pymupdf", "ocrAvailable", "cadAvailable", "next"],
+    },
+    "version": {
+        "verb": "version",
+        "usage": "proj version  |  proj --version",
+        "summary": "Print product and version as single-line JSON.",
+        "example": {"cmd": ["version"]},
+        "flags": {},
+        "outputKeys": ["product", "version"],
+    },
+    "status": {
+        "verb": "status",
+        "usage": "proj status [--dir DIR] [--db PATH]",
+        "summary": "Compact index state without creating a DB: indexed flag, counts, extensions, last index time.",
+        "example": {"cmd": ["status", "--dir", "./project"]},
+        "flags": {
+            "--dir": "Project root directory (default: cwd).",
+            "--db": "Custom SQLite DB path.",
+        },
+        "outputKeys": ["indexed", "projectDir", "dbPath", "docCount", "chunkCount", "extensions", "lastIndexedAt", "supportedExtensions"],
     },
     "index": {
         "verb": "index",

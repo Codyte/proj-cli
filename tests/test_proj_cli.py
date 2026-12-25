@@ -2179,7 +2179,7 @@ class TestHookupAudit(unittest.TestCase):
                     str(rep_dir),
                     "--with-crops",
                     "--max-crops",
-                    "10",
+                    "40",
                 ])
             self.assertEqual(rc, 0)
             model = json.loads((rep_dir / "report_model.json").read_text(encoding="utf-8"))
@@ -3309,6 +3309,7 @@ class TestFeedbackA1A2A3(unittest.TestCase):
                 ["cmd.exe", "/d", "/c", "mklink", "/J", str(embed_dir), str(Path(sys.executable).parent)],
                 capture_output=True,
                 text=True,
+                errors="replace",
             )
             self.assertEqual(mk.returncode, 0, msg=mk.stdout + mk.stderr)
             try:

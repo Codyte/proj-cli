@@ -497,7 +497,7 @@ class TestIoManifest(unittest.TestCase):
     def test_help_catalog_schema_and_diag_version(self) -> None:
         rc_diag, _, out_diag = _run_cli_raw(["diag", "--brief"])
         self.assertEqual(rc_diag, 0)
-        self.assertEqual(out_diag["data"]["version"], "0.4.2")
+        self.assertEqual(out_diag["data"]["version"], "0.4.3")
 
         rc_help, raw_help, out_help = _run_cli_raw(["help", "--json"])
         self.assertEqual(rc_help, 0)

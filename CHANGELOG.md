@@ -2,6 +2,16 @@
 
 All notable changes to `proj-cli` are documented in this file.
 
+## [0.4.3] - 2026-12-25
+
+### Fixed
+- Licensee 0.4.2 bugs A1-A4: `cad` scratch dir now derived from the detected project root, FTS queries tolerate trailing punctuation, spill cap is CRLF-safe, and `--max-crops` is enforced strictly (`tests/test_licensee_042.py`).
+- MTEXT extraction cleans paragraph breaks and formatting codes.
+- Failed (error) extractions are retried on re-index.
+- FTS5 stale postings are removed when a file is re-indexed or deleted.
+- 0-byte DXF files are rejected instead of being indexed as empty drawings.
+- Tests: stale `--max-crops` budget in the hookup audit test and OEM-codepage decode in the `proj.cmd` mklink step.
+
 ## [0.4.2] - 2026-12-24
 
 ### Added

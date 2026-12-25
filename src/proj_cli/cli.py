@@ -4,30 +4,30 @@
 #   L67     341B  _resolve_db
 #   L75     449B  cmd_index
 #   L90     2.0K  cmd_docs
-#   L140    1.7K  cmd_search
+#   L140    1.8K  cmd_search
 #   L188    2.3K  cmd_tag
 #   L254    331B  cmd_area
 #   L264    450B  cmd_bom_parse
 #   L276    593B  cmd_bom_audit
-#   L295    864B  cmd_report
-#   L319    134B  cmd_open
-#   L323    1.0K  cmd_diff_rev
-#   L352    1.5K  cmd_io_audit
-#   L392    896B  cmd_io_manifest
-#   L419    2.5K  cmd_crop
-#   L484    1.0K  cmd_diag
-#   L513    790B  cmd_help
-#   L534    133B  cmd_version
-#   L538    1.5K  cmd_status
-#   L572    138B  _JsonArgumentParser
-#   L575    168B  .parse_args
-#   L579    853B  .error
-#   L595     39B  _VersionAction
-#   L596    192B  .__init__
-#   L599    122B  .__call__
-#   L603     11K  build_parser
-#   L778    432B  _configure_utf8_stdio
-#   L789    350B  main
+#   L295    956B  cmd_report
+#   L320    134B  cmd_open
+#   L324    1.0K  cmd_diff_rev
+#   L353    1.5K  cmd_io_audit
+#   L393    896B  cmd_io_manifest
+#   L420    2.5K  cmd_crop
+#   L485    1.0K  cmd_diag
+#   L514    790B  cmd_help
+#   L535    133B  cmd_version
+#   L539    1.5K  cmd_status
+#   L573    138B  _JsonArgumentParser
+#   L576    168B  .parse_args
+#   L580    853B  .error
+#   L596     39B  _VersionAction
+#   L597    192B  .__init__
+#   L600    122B  .__call__
+#   L604     11K  build_parser
+#   L779    432B  _configure_utf8_stdio
+#   L790    350B  main
 # ======================= END NAV INDEX =======================
 
 
@@ -143,7 +143,7 @@ def cmd_search(args: argparse.Namespace) -> int:
     try:
         where = ["chunks_fts MATCH ?"]
         # Quote query safely for FTS5 phrase/token search if it has special chars like - or &
-        q = args.query.strip()
+        q = re.sub(r"[.,;:!?]+$", "", args.query.strip()) or args.query.strip()
         if not (q.startswith('"') and q.endswith('"')) and any(c in q for c in "-&/(). "):
             fts_q = '"' + q.replace('"', '""') + '"'
         else:
@@ -308,7 +308,8 @@ def cmd_report(args: argparse.Namespace) -> int:
             memorial_path=args.memorial,
             latest_only=not args.all_revs,
             with_crops=args.with_crops,
-            max_crops=args.max_crops,
+            max_crops=args.max_crops if args.max_crops is not None else 120,
+            strict_total=args.max_crops is not None,
             hookup_spec_path=args.hookup_spec,
         )
         return emit_json("report", res, project_dir=proj_dir)
@@ -699,7 +700,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--out-dir", help="Output directory (default: <dir>/.proj-reports/<scope_or_all>).")
     p_rep.add_argument("--all-revs", action="store_true", help="Include older/obsolete revisions.")
     p_rep.add_argument("--with-crops", action="store_true", help="Render PNG evidence crops around PDF bbox tags.")
-    p_rep.add_argument("--max-crops", type=int, default=120, help="Max PDF evidence crops to render (default: 120).")
+    p_rep.add_argument("--max-crops", type=int, default=None, help="Max PNGs written (crops + page images) when given; default 120 crops (page images counted separately).")
     p_rep.add_argument("--db", help="Custom SQLite DB path.")
     p_rep.set_defaults(func=cmd_report)
 

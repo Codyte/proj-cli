@@ -1,4 +1,30 @@
 """3-layer engineering project report engine: canonical IR -> md, csv, html (3-pane), json."""
+# ====================== BEGIN NAV INDEX ======================
+# NAV INDEX — auto-generated symbol map (refresh via the navindex skill: https://github.com/Codyte/navindex)
+#   L57      68B  SEVERITY_ORDER
+#   L58      78B  CRITICAL_DOC_PRIORITY_RE
+#   L61      92B  _norm_doc_code
+#   L65     139B  _chunked
+#   L69     266B  _to_file_uri
+#   L77     133B  _pick_display_tag
+#   L81     2.8K  _build_doc_title_maps
+#   L140   1019B  _resolve_layout_annot_sha
+#   L165    1.3K  _discover_catalog_path
+#   L199     26K  build_report_model
+#   L832    425B  _compute_rel_prefix
+#   L845    750B  _compute_memorial_rel_path
+#   L862    914B  _strip_abs_paths_for_portable_html
+#   L884    452B  _match_code_strict
+#   L899    115B  _CAD_CONTRAST_LUT
+#   L904    1.8K  _enhance_cad_crop
+#   L948     46K  _render_evidence_crops
+#   L1834   336B  render_json
+#   L1842   4.4K  render_markdown
+#   L1936   6.0K  render_csv
+#   L2081   208K  render_html
+#   L6096   2.5K  generate_report
+# ======================= END NAV INDEX =======================
+
 
 from __future__ import annotations
 
@@ -925,6 +951,7 @@ def _render_evidence_crops(
     *,
     conn: Optional[sqlite3.Connection] = None,
     max_crops: int = 120,
+    strict_total: bool = False,
     pad: float = 110.0,
     dpi: int = 200,
     profile: Optional[Dict[str, Any]] = None,
@@ -1127,6 +1154,8 @@ def _render_evidence_crops(
         pk = (abs_pdf_path, page_num_1)
         if pk in rendered_pages:
             return rendered_pages[pk]
+        if strict_total and len(written_files) >= max_crops:
+            return None
         p_idx = page_num_1 - 1
         if p_idx < 0 or p_idx >= len(doc_obj):
             return None
@@ -1179,6 +1208,8 @@ def _render_evidence_crops(
                     min(page.rect.y1, rect.y1 + eff_pad),
                 )
                 if clip.is_empty or clip.width <= 0 or clip.height <= 0:
+                    continue
+                if strict_total and len(written_files) >= max_crops:
                     continue
                 out_png = os.path.join(out_dir, rel_crop)
                 pix = page.get_pixmap(clip=clip, dpi=dpi, annots=True, alpha=False)
@@ -6074,6 +6105,7 @@ def generate_report(
     max_tags: int = 2000,
     with_crops: bool = False,
     max_crops: int = 120,
+    strict_total: bool = False,
     hookup_spec_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build canonical IR, optionally render PDF evidence crops, and emit requested formats."""
@@ -6092,7 +6124,7 @@ def generate_report(
 
     if with_crops:
         _rep_profile = load_profile(profile_name, conn)
-        crop_files = _render_evidence_crops(model, out_dir, conn=conn, max_crops=max_crops, profile=_rep_profile)
+        crop_files = _render_evidence_crops(model, out_dir, conn=conn, max_crops=max_crops, strict_total=strict_total, profile=_rep_profile)
         written.extend(crop_files)
     else:
         crop_files = []
@@ -6119,7 +6151,11 @@ def generate_report(
         "profileUsed": model["meta"]["profileUsed"],
         "scope": model["meta"]["scope"],
         "memorialPath": model["meta"]["memorialPath"],
-        "cropsGenerated": len(crop_files),
+        "cropsGenerated": sum(1 for f in crop_files if "pages" not in Path(f).parts[-2:-1]),
+        "pageImagesGenerated": sum(1 for f in crop_files if "pages" in Path(f).parts[-2:-1]),
+        "totalPngsGenerated": len(crop_files),
+        "maxCrops": max_crops,
+        "maxCropsStrictTotal": strict_total,
         "metrics": model["metrics"],
         "writtenFiles": written,
     }

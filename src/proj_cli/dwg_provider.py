@@ -1,4 +1,17 @@
 """External DWG provider delegating conversion/inspection to the installed `cad` CLI."""
+# ====================== BEGIN NAV INDEX ======================
+# NAV INDEX — auto-generated symbol map (refresh via the navindex skill: https://github.com/Codyte/navindex)
+#   L31      58B  MTEXT_FMT_RE
+#   L34     113B  _clean_dxf_text
+#   L39     3.0K  _parse_dxf_texts
+#   L139   1021B  resolve_cad_scratch_dir
+#   L169    2.4K  extract_dwg_via_cad
+#   L221    669B  _iso_paper_for_pdf_rect
+#   L238    631B  find_accoreconsole
+#   L255     87B  _lisp_escape
+#   L259    5.0K  plot_dwg_shx_pdf
+# ======================= END NAV INDEX =======================
+
 
 from __future__ import annotations
 
@@ -123,6 +136,36 @@ def _parse_dxf_texts(dxf_path: str) -> Tuple[List[Dict[str, Any]], List[Dict[str
     return chunks, entities
 
 
+def resolve_cad_scratch_dir(cad_bin: str) -> str:
+    """Scratch dir inside the ACTIVE cad CLI install root (sandbox-safe): env override > root of cad_bin > known skill dirs."""
+    env = os.environ.get("PROJ_CAD_SCRATCH")
+    if env:
+        return env
+    skills = os.path.join(os.path.expanduser("~"), ".agents", "skills")
+    root = None
+    try:
+        cur = os.path.dirname(os.path.realpath(cad_bin))
+    except OSError:
+        cur = os.path.dirname(cad_bin)
+    for _ in range(5):
+        if os.path.isdir(os.path.join(cur, "workspace")):
+            root = cur
+            break
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    if root is None:
+        for name in ("autocad-cli", "cad"):
+            cand = os.path.join(skills, name)
+            if os.path.isdir(cand):
+                root = cand
+                break
+    if root is None:
+        root = os.path.join(skills, "cad")
+    return os.path.join(root, "workspace", "scratch", "proj_cli")
+
+
 def extract_dwg_via_cad(dwg_path: str, sha: str, cache_dir: str) -> Tuple[Dict[str, Any], str]:
     """Convert .dwg -> cached .dxf via `cad convert` (Ring 1B headless) and extract texts/attributes."""
     cad_bin = shutil.which("cad")
@@ -135,7 +178,7 @@ def extract_dwg_via_cad(dwg_path: str, sha: str, cache_dir: str) -> Tuple[Dict[s
     if not os.path.exists(long_path(dxf_out)):
         src_clean = strip_long_path(dwg_path)
         # Stage output inside cad's sanctioned workspace/scratch/proj_cli to respect cad-cli sandbox policy
-        cad_ws = os.path.join(os.path.expanduser("~"), ".agents", "skills", "cad", "workspace", "scratch", "proj_cli")
+        cad_ws = resolve_cad_scratch_dir(cad_bin)
         os.makedirs(cad_ws, exist_ok=True)
         staged_dxf = os.path.join(cad_ws, f"{sha[:16]}.dxf")
         tmp_dwg = None

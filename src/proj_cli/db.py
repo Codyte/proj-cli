@@ -1,8 +1,23 @@
 """SQLite + FTS5 project index engine with deduplication, revision ranking, and entity graph."""
+# ====================== BEGIN NAV INDEX ======================
+# NAV INDEX — auto-generated symbol map (refresh via the navindex skill: https://github.com/Codyte/navindex)
+#   L34     185B  OCR_ENABLE_HINT
+#   L38     167B  XLSB_HINT
+#   L43     2.0K  SCHEMA_SQL
+#   L124     66B  _FTS_TRAIL_PUNCT_RE
+#   L127    206B  fts_normalize
+#   L132    673B  connect_db
+#   L146    2.6K  _recompute_latest
+#   L196     18K  index_project
+#   L598    3.5K  _enrich_zero_annot_pdfs_from_dwg
+#   L690    1.3K  _store_extracted
+# ======================= END NAV INDEX =======================
+
 
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import tempfile
 import time
@@ -104,6 +119,14 @@ CREATE TABLE IF NOT EXISTS entities (
 CREATE INDEX IF NOT EXISTS idx_entities_val ON entities(value, kind);
 CREATE INDEX IF NOT EXISTS idx_entities_sha ON entities(sha256);
 """
+
+
+_FTS_TRAIL_PUNCT_RE = re.compile(r"[.,;:!?]+(?=\s|$|[)\]\"'])")
+
+
+def fts_normalize(text: str) -> str:
+    """Detach sentence-ending punctuation from tokens (tokenchars keeps '.'), preserving internal hyphens/dots."""
+    return _FTS_TRAIL_PUNCT_RE.sub(" ", text or "")
 
 
 def connect_db(db_path: str) -> sqlite3.Connection:
@@ -471,7 +494,7 @@ def index_project(
                 res, err = extract_dwg_via_cad(ap, sha, cache_dir)
             status = "error" if err else "ok"
             if err:
-                errors.append({"sha256": sha[:12], "path": strip_long_path(ap), "error": err})
+                errors.append({"sha256": sha[:12], "path": strip_long_path(ap), "error": err, "metadataCataloged": True, "contentExtracted": False})
             _store_extracted(conn, sha, ".dwg", res, status, err or None)
             indexed_hashes[sha] = (res["pages"], res["annots"], "not_needed", status, err or None)
             dwg_extracted += 1
@@ -649,7 +672,7 @@ def _enrich_zero_annot_pdfs_from_dwg(conn: sqlite3.Connection, project_dir: str)
                 (pdf_sha, ch["kind"], ch["location"], ch["page"], ch["row_num"], ch["bbox"], ch["text"]),
             )
             rowid = cur.lastrowid
-            cur.execute("INSERT INTO chunks_fts(rowid, text) VALUES (?, ?)", (rowid, ch["text"]))
+            cur.execute("INSERT INTO chunks_fts(rowid, text) VALUES (?, ?)", (rowid, fts_normalize(ch["text"])))
         if annot_entities:
             conn.executemany(
                 "INSERT INTO entities(sha256, kind, value, location, page, bbox) VALUES (?,?,?,?,?,?)",
@@ -687,7 +710,7 @@ def _store_extracted(
                 (sha, ch["kind"], ch["location"], ch["page"], ch["row_num"], ch["bbox"], ch["text"]),
             )
             rowid = cur.lastrowid
-            cur.execute("INSERT INTO chunks_fts(rowid, text) VALUES (?, ?)", (rowid, ch["text"]))
+            cur.execute("INSERT INTO chunks_fts(rowid, text) VALUES (?, ?)", (rowid, fts_normalize(ch["text"])))
     if res["entities"]:
         conn.executemany(
             "INSERT INTO entities(sha256, kind, value, location, page, bbox) VALUES (?,?,?,?,?,?)",

@@ -178,7 +178,9 @@ def emit_json(
 
     limit = output_limit_bytes() if max_bytes is None else max_bytes
     raw_bytes = raw.encode("utf-8")
-    if len(raw_bytes) <= limit:
+    # Real platform line terminator (CRLF on Windows text-mode stdout) counts against the cap
+    nl_bytes = len(os.linesep)
+    if len(raw_bytes) + nl_bytes <= limit:
         sys.stdout.write(raw + "\n")
         return 0 if ok else 1
 
@@ -212,7 +214,7 @@ def emit_json(
         mid = (lo + hi) // 2
         cand_prev = raw[:mid] + ("..." if mid > 0 else "")
         cand = _make_envelope(cand_prev)
-        if len(cand.encode("utf-8")) + 1 <= limit:
+        if len(cand.encode("utf-8")) + nl_bytes <= limit:
             best = cand
             lo = mid + 1
         else:

@@ -214,7 +214,7 @@ def index_project(
 
     indexed_hashes: Dict[str, Tuple[int, int, str, str, Optional[str]]] = {}
     if not force:
-        for r in conn.execute("SELECT sha256, pages, annots, ocr_status, status, error FROM indexed_hashes"):
+        for r in conn.execute("SELECT sha256, pages, annots, ocr_status, status, error FROM indexed_hashes WHERE status != 'error'"):
             indexed_hashes[r["sha256"]] = (
                 r["pages"],
                 r["annots"],
@@ -224,8 +224,9 @@ def index_project(
             )
     else:
         conn.executescript(
-            "DELETE FROM files; DELETE FROM chunks; DELETE FROM chunks_fts; DELETE FROM entities; DELETE FROM indexed_hashes;"
+            "DELETE FROM files; DELETE FROM chunks; DELETE FROM entities; DELETE FROM indexed_hashes;"
         )
+        conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('delete-all')")
 
     discovered: List[Dict[str, Any]] = []
     zip_refs: Dict[str, Tuple[str, str]] = {}  # sha256 -> (zip_abs_path, zip_info_name)
@@ -696,6 +697,11 @@ def _store_extracted(
     error: Optional[str],
 ) -> None:
     ocr_st = str(res.get("ocr_status") or "not_needed")
+    for old_id, old_text in conn.execute("SELECT id, text FROM chunks WHERE sha256 = ?", (sha,)).fetchall():
+        conn.execute(
+            "INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', ?, ?)",
+            (old_id, fts_normalize(old_text)),
+        )
     conn.execute("DELETE FROM chunks WHERE sha256 = ?", (sha,))
     conn.execute("DELETE FROM entities WHERE sha256 = ?", (sha,))
     conn.execute(

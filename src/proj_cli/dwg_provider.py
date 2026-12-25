@@ -28,11 +28,15 @@ import pymupdf
 from .extractors import extract_entities_from_text
 from .paths import long_path, strip_long_path
 
-MTEXT_FMT_RE = re.compile(r"\\[A-Za-z][^;]*;|[{}]|\\P")
+MTEXT_FMT_RE = re.compile(r"\\[ACcFfHhQqTtWw][^;\\]*;|\\[LlOoKk~]|[{}]")
+_DXF_SYMBOLS = (("%%C", "Ø"), ("%%D", "°"), ("%%P", "±"))
 
 
 def _clean_dxf_text(s: str) -> str:
-    s = MTEXT_FMT_RE.sub(" ", s)
+    s = s.replace("\\P", " ")
+    s = MTEXT_FMT_RE.sub("", s)
+    for code, ch in _DXF_SYMBOLS:
+        s = re.sub(re.escape(code), ch, s, flags=re.IGNORECASE)
     return re.sub(r"\s+", " ", s).strip()
 
 
@@ -175,7 +179,7 @@ def extract_dwg_via_cad(dwg_path: str, sha: str, cache_dir: str) -> Tuple[Dict[s
     os.makedirs(long_path(cache_dir), exist_ok=True)
     dxf_out = os.path.join(cache_dir, f"{sha[:16]}.dxf")
 
-    if not os.path.exists(long_path(dxf_out)):
+    if not (os.path.exists(long_path(dxf_out)) and os.path.getsize(long_path(dxf_out)) > 0):
         src_clean = strip_long_path(dwg_path)
         # Stage output inside cad's sanctioned workspace/scratch/proj_cli to respect cad-cli sandbox policy
         cad_ws = resolve_cad_scratch_dir(cad_bin)
@@ -191,7 +195,7 @@ def extract_dwg_via_cad(dwg_path: str, sha: str, cache_dir: str) -> Tuple[Dict[s
         try:
             cmd = [cad_bin, "convert", "--file", src_for_cad, "--out", staged_dxf, "--format", "dxf", "--apply"]
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-            if proc.returncode != 0 or not os.path.exists(staged_dxf):
+            if proc.returncode != 0 or not (os.path.exists(staged_dxf) and os.path.getsize(staged_dxf) > 0):
                 err_msg = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:300]
                 return {"pages": 0, "annots": 0, "chunks": [], "entities": []}, f"cad convert failed: {err_msg}"
             shutil.move(staged_dxf, long_path(dxf_out))
